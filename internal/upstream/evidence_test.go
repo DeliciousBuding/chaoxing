@@ -262,6 +262,10 @@ func TestEvidenceAttributesActivityOutsideSignAttempt(t *testing.T) {
 		}
 		return response(r, `{"result":1,"data":{"otherId":4,"signInId":9001}}`), nil
 	}))
+	// The evidence writer refuses a directory other accounts can read.
+	if err := os.Chmod(filepath.Dir(c.config.SessionPath), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.ReadSignRelation(context.Background(), "c", "k", "9002"); err != nil {
 		t.Fatal(err)
 	}
