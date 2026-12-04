@@ -346,7 +346,7 @@ func TestVerificationFailureOutsideWindowCapsPriority(t *testing.T) {
 	result := upstream.SignResult{ActivityID: item.ID, CourseID: "c1", ClassID: "k1", State: "signed", Submitted: true, FetchedAt: now.Add(-25 * time.Hour)}
 	r.state[key(item)] = entry{Status: "verify", PendingActivity: &item, PendingResult: &result, Submitted: true}
 	r.Tick(context.Background())
-	if len(sender.sent) != 1 || sender.sent[0].Priority != 5 || sender.sent[0].Title != "🚨 学习通考勤未确认" {
+	if len(sender.sent) != 1 || sender.sent[0].Priority != 5 || sender.sent[0].Title != "🚨 学习通签到考勤未确认" {
 		t.Fatalf("overnight verification failure should be capped to priority 5, got %+v", sender.sent)
 	}
 }

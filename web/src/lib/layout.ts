@@ -11,8 +11,7 @@ import {
   Shield,
   Sparkles,
   Users,
-  Wrench,
-  type LucideIcon
+  Wrench
 } from "lucide-react";
 import type { Capabilities } from "./api";
 
@@ -52,10 +51,6 @@ export function pageMeta(id: PageId) {
 
 export function visiblePages() {
   return pages.filter((page) => !("hidden" in page && page.hidden));
-}
-
-export function pageIcon(id: PageId): LucideIcon {
-  return pageMeta(id).icon;
 }
 
 export function canAccessPage(id: PageId, capabilities?: Capabilities) {

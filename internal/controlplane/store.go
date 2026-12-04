@@ -55,10 +55,6 @@ func (u User) Active() bool {
 	return u.Status == StatusActive
 }
 
-func (u User) IsAdmin() bool {
-	return u.Role == RoleOwner || u.Role == RoleAdmin
-}
-
 func ValidRole(role string) bool {
 	switch role {
 	case RoleOwner, RoleAdmin, RoleOperator, RoleViewer:

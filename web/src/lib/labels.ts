@@ -31,6 +31,10 @@ const labels = {
     homework: "作业",
     activity: "活动"
   },
+  signRole: {
+    signin: "签到",
+    signout: "签退"
+  },
   activityState: {
     active: "进行中",
     ended: "已结束",

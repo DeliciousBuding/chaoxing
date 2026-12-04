@@ -105,14 +105,6 @@ export function PageHeader({
   );
 }
 
-export function Toolbar({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div className={cn("flex flex-wrap items-center gap-2 rounded-control border border-border bg-card px-2.5 py-2", className)}>
-      {children}
-    </div>
-  );
-}
-
 export function Loading({ label = "加载中" }: { label?: string }) {
   return (
     <div role="status" aria-live="polite" className="flex items-center gap-2 p-6 text-[13px] text-muted-foreground">

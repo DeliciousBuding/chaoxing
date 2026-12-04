@@ -136,6 +136,8 @@ Class failures preserve rows from other selected classes and report per-class co
 
 `sign_type` is derived from upstream `otherId`: `normal_or_photo`, `qrcode`, `gesture`, `location`, `password` or `unknown`. It identifies the interaction type before detail is fetched, but the sign operation still re-reads activity detail before submitting.
 
+`sign_role` marks which half of a session a sign card is: `signin` for raw type `2`, `signout` for raw type `74`. Both submit through the same `activities.sign` operation and the same attendance confirmation, so a sign-out card is signed exactly like a sign-in card. The role is a feed-level classification only; the pairing between a sign-out and its main sign-in, and the publish time of an announced sign-out, are upstream detail fields that the class feed does not carry.
+
 ### Sign-in submission
 
 `activities.sign` accepts exact IDs from `list_courses` and `list_activities`. It supports only:

@@ -109,7 +109,7 @@ func TestActivityFeedNormalizesSignInState(t *testing.T) {
 		byID[item.ID] = item
 	}
 	unsigned := byID["101"]
-	if unsigned.Course != "Synthetic" || unsigned.Kind != "signin" || unsigned.State != "active" || unsigned.UserState != "unknown" || !unsigned.Signable || unsigned.StateSource != "class_feed_unverified" {
+	if unsigned.Course != "Synthetic" || unsigned.Kind != "signin" || unsigned.SignRole != SignRoleSignIn || unsigned.State != "active" || unsigned.UserState != "unknown" || !unsigned.Signable || unsigned.StateSource != "class_feed_unverified" {
 		t.Fatalf("%+v", unsigned)
 	}
 	if unsigned.StartsAt == nil || unsigned.EndsAt == nil {
@@ -120,7 +120,7 @@ func TestActivityFeedNormalizesSignInState(t *testing.T) {
 		t.Fatalf("%+v", finished)
 	}
 	signed := byID["103"]
-	if signed.Kind != "signin" || signed.State != "active" || signed.UserState != "unknown" || !signed.Signable || signed.RawUserStatus != 1 {
+	if signed.Kind != "signin" || signed.SignRole != SignRoleSignOut || signed.State != "active" || signed.UserState != "unknown" || !signed.Signable || signed.RawUserStatus != 1 {
 		t.Fatalf("%+v", signed)
 	}
 }

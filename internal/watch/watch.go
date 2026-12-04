@@ -69,10 +69,8 @@ type Config struct {
 	RepeatEvery           time.Duration
 	MaxRepeats            int
 	Window                string
-	// Lead is the legacy pre-class padding. PollBefore/PollAfter supersede it.
-	Lead       time.Duration
-	PollBefore time.Duration
-	PollAfter  time.Duration
+	PollBefore            time.Duration
+	PollAfter             time.Duration
 	// GroupScanInterval bounds the optional Easemob course-group fallback.
 	// The class feed remains the primary, every-tick source.
 	GroupScanInterval time.Duration
@@ -122,6 +120,13 @@ type SignVerifier interface {
 	VerifySignActivity(ctx context.Context, req upstream.SignRequest) (upstream.SignResult, error)
 }
 
+// SignRelationReader is optional. It exposes the upstream-declared pairing
+// between a main sign-in and its sign-out without teaching the watcher the
+// detail endpoint.
+type SignRelationReader interface {
+	ReadSignRelation(ctx context.Context, courseID, classID, activityID string) (upstream.SignRelation, error)
+}
+
 type ObservedSigner interface {
 	SignObservedActivity(context.Context, upstream.SignRequest, upstream.Activity, time.Time) (upstream.SignResult, error)
 }
@@ -152,6 +157,19 @@ type entry struct {
 	KnownScheduleKey   string               `json:"known_schedule_key,omitempty"`
 	LastObserved       time.Time            `json:"last_observed,omitempty"`
 	DiscoveryNotified  bool                 `json:"discovery_notified,omitempty"`
+	// Relation is the upstream-declared sign-in/sign-out pairing for this
+	// activity, read once from its detail. MainAttendance is the independent
+	// attendance read of that main sign-in: "confirmed", "unconfirmed" or empty
+	// when it was never read.
+	Relation       *upstream.SignRelation `json:"relation,omitempty"`
+	MainAttendance string                 `json:"main_attendance,omitempty"`
+	// RelationAttempts bounds detail reads for a card whose pairing keeps
+	// failing while it stays active.
+	RelationAttempts int `json:"relation_attempts,omitempty"`
+	// SignOutDueAt is a sign-out this activity announced but has not published
+	// yet. SignOutPolls bounds the extra class reads made at that time.
+	SignOutDueAt time.Time `json:"sign_out_due_at,omitempty"`
+	SignOutPolls int       `json:"sign_out_polls,omitempty"`
 }
 
 // pendingAlert is a notification that could not be delivered after the
@@ -300,7 +318,7 @@ func New(cfg Config, source ActivitySource, sender notify.Sender, signer Signer,
 	if cfg.IdleScanInterval != 0 && (cfg.IdleScanInterval < 30*time.Second || cfg.IdleScanInterval > 60*time.Minute) {
 		return nil, errors.New("watch idle scan interval must be 0 or between 30 seconds and 60 minutes")
 	}
-	before, after, err := Padding(cfg.PollBefore, cfg.PollAfter, cfg.Lead)
+	before, after, err := Padding(cfg.PollBefore, cfg.PollAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -358,29 +376,15 @@ func New(cfg Config, source ActivitySource, sender notify.Sender, signer Signer,
 	return r, nil
 }
 
-// Padding resolves the polling window around a class. PollBefore/PollAfter
-// are the current configuration; Lead remains accepted so an old deployment
-// can be upgraded without silently changing its semantics.
-func Padding(before, after, legacy time.Duration) (time.Duration, time.Duration, error) {
-	if legacy < -time.Second {
-		return 0, 0, errors.New("watch lead seconds must be -1 or between 0 and 1800")
+// Padding resolves the polling window around a class. A zero side keeps the
+// default 20-minute padding, so an unset side is never "no padding"; both
+// sides must stay within 30 minutes.
+func Padding(before, after time.Duration) (time.Duration, time.Duration, error) {
+	if before == 0 {
+		before = defaultPollPadding
 	}
-	if before == 0 && after == 0 {
-		switch {
-		case legacy < 0:
-			before, after = 0, 0
-		case legacy > 0:
-			before, after = legacy, 0
-		default:
-			before, after = defaultPollPadding, defaultPollPadding
-		}
-	} else {
-		if before == 0 {
-			before = defaultPollPadding
-		}
-		if after == 0 {
-			after = defaultPollPadding
-		}
+	if after == 0 {
+		after = defaultPollPadding
 	}
 	if before < 0 || after < 0 || before > maxPollPadding || after > maxPollPadding {
 		return 0, 0, errors.New("watch poll padding must be between 0 and 30 minutes")
@@ -936,6 +940,23 @@ func (r *Runner) Tick(ctx context.Context) {
 		polledClasses++
 		r.pollClassActivities(pollCtx, class, now, true, active, classes, classCards, &captured)
 	}
+	// A main sign-in can announce the publish time of its sign-out. Reading
+	// that class once at the announced time keeps a short sign-out window from
+	// waiting for the next scheduled poll; the attempts are bounded.
+	duePolled := 0
+	for _, class := range r.cfg.Classes {
+		if classActive(now, class, r.cfg.PollBefore, r.cfg.PollAfter, r.cfg.TermStart) {
+			continue
+		}
+		if !r.claimSignOutPoll(class, now) || r.idlePollCooling(class, now) {
+			continue
+		}
+		if duePolled > 0 && !r.wait(pollCtx, r.classPollDelay()) {
+			break
+		}
+		duePolled++
+		r.pollClassActivities(pollCtx, class, now, false, active, classes, classCards, &captured)
+	}
 	// No scheduled class is in session, but a sign-in can still be opened off
 	// the timetable (make-up, early/late open, unlisted course). Run a slow
 	// baseline sweep so it is not invisible: poll every watched class at the
@@ -1099,6 +1120,8 @@ func (r *Runner) pollClassActivities(ctx context.Context, class Class, now time.
 		return
 	}
 	*captured = append(*captured, items...)
+	r.refreshSignRelations(ctx, items, class)
+	r.resolveSignOutDue(items, class)
 	r.rememberSignIns(items, class, now)
 	for _, item := range items {
 		if item.CourseID == class.CourseID && item.ClassID == class.ClassID {
@@ -1208,9 +1231,9 @@ func (r *Runner) processActivities(ctx context.Context, active map[string]upstre
 		if seen && now.Sub(e.LastSent) < r.cfg.RepeatEvery {
 			continue
 		}
-		title, body := "🔔 学习通签到提醒", formatAlertBody(item)
+		title, body := "🔔 学习通"+signNoun(item)+"提醒", appendBodyLines(formatAlertBody(item), r.signRelationLines(item))
 		if seen && e.Status == "failed" {
-			title, body = "🚨 学习通自动签到失败", formatFailureBody(item, e.Code)
+			title, body = "🚨 学习通自动"+signNoun(item)+"失败", appendBodyLines(formatFailureBody(item, e.Code), r.signRelationLines(item))
 		}
 		if _, pending := r.alerts[k]; pending {
 			continue
@@ -1239,7 +1262,7 @@ func (r *Runner) processActivities(ctx context.Context, active map[string]upstre
 func (r *Runner) pruneInactive(active map[string]upstream.Activity, now time.Time) bool {
 	changed := false
 	for k, e := range r.state {
-		last := maxTime(e.LastSent, e.LastAttempt, e.RetryAt, e.LastObserved)
+		last := maxTime(e.LastSent, e.LastAttempt, e.RetryAt, e.LastObserved, e.SignOutDueAt)
 		// Retain discovery receipts for rows still observed, including history,
 		// so yesterday's completed cards are not announced again every day.
 		// Removed action state expires after six hours, with a 24-hour ceiling.
@@ -1519,12 +1542,12 @@ func (r *Runner) autoSign(ctx context.Context, class Class, item upstream.Activi
 	next := e
 	next.LastAttempt = now
 	next.Submitted, next.AttendanceVerified = false, false
-	title, body := "✅ 学习通自动签到成功", formatSuccessBody(item, result)
+	title, body := "✅ 学习通自动"+signNoun(item)+"成功", formatSuccessBody(item, result)
 	if err == nil && (!result.Verified || (!result.Submitted && result.Method != "none") || (result.Method == "none" && result.Submitted)) {
 		err = &upstream.Fault{Code: "SIGN_REJECTED", Message: "attendance was not verified"}
 	}
 	if err == nil && (result.Method == "none" || result.State == "already_signed") {
-		title = "✅ 学习通已签（非本次提交）"
+		title = alreadySignedTitle(item)
 	}
 	if err != nil {
 		safe := upstream.SafeFault(err)
@@ -1553,19 +1576,19 @@ func (r *Runner) autoSign(ctx context.Context, class Class, item upstream.Activi
 				next.RetryAt = time.Time{}
 			}
 		}
-		title, body = "🚨 学习通自动签到失败", formatFailureBody(item, safe.Code)
+		title, body = "🚨 学习通自动"+signNoun(item)+"失败", formatFailureBody(item, safe.Code)
 		if next.Status == "verify" {
-			title, body = "⏳ 学习通签到等待考勤确认", "活动："+item.Title+"\n提交阶段已完成，正在独立回验；不会再次提交。"
+			title, body = "⏳ 学习通"+signNoun(item)+"等待考勤确认", "活动："+item.Title+"\n提交阶段已完成，正在独立回验；不会再次提交。"
 			if !result.Submitted || result.State == "already_signed" {
-				body = "活动：" + item.Title + "\n签到页显示此前已签，等待独立考勤确认；不会提交。"
+				body = "活动：" + item.Title + "\n" + signNoun(item) + "页显示此前已签，等待独立考勤确认；不会提交。"
 			}
 		} else if next.Status == "retry" {
-			body = fmt.Sprintf("课程：%s\n活动：%s\n错误：%s\n暂未完成，下一次允许尝试：%s\n如签到即将结束，请立即人工检查。", firstNonBlank(item.Course, item.CourseID), firstNonBlank(item.Title, item.ID), next.Code, next.RetryAt.In(shanghai).Format("15:04:05"))
+			body = fmt.Sprintf("课程：%s\n活动：%s\n错误：%s\n暂未完成，下一次允许尝试：%s\n如%s即将结束，请立即人工检查。", firstNonBlank(item.Course, item.CourseID), firstNonBlank(item.Title, item.ID), next.Code, next.RetryAt.In(shanghai).Format("15:04:05"), signNoun(item))
 		}
 		if next.Status == "retry" && item.EndsAt != nil && !next.RetryAt.Before(*item.EndsAt) {
 			next.Status, next.Code, next.RetryAt = "blocked_deadline", "SIGN_DEADLINE_BLOCKED", time.Time{}
-			title = "🚨 学习通签到等待将超过截止提醒"
-			body = formatFailureBody(item, next.Code) + "\n规定的等待时间已跨过签到截止，请立即人工检查；系统不会提前重试。"
+			title = "🚨 学习通" + signNoun(item) + "等待将超过截止提醒"
+			body = formatFailureBody(item, next.Code) + "\n规定的等待时间已跨过" + signNoun(item) + "截止，请立即人工检查；系统不会提前重试。"
 		}
 		if result.Address != "" {
 			body += "\n地址：" + result.Address
@@ -1578,6 +1601,7 @@ func (r *Runner) autoSign(ctx context.Context, class Class, item upstream.Activi
 		next.AttendanceVerified, next.Submitted = result.Verified, result.Submitted
 		next.RetryAt, next.RetryCount = time.Time{}, 0
 	}
+	body = appendBodyLines(body, r.signRelationLines(item))
 	// Persist the verified sign-in (or retry decision) before the notification
 	// call. A notification timeout must never make the next tick repeat a
 	// successful upstream sign-in.

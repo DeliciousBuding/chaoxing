@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/DeliciousBuding/chaoxing/internal/persist"
 	"github.com/DeliciousBuding/chaoxing/internal/upstream"
@@ -175,5 +174,3 @@ func (c *Cache) Put(key string, value Answer) error {
 	}
 	return nil
 }
-
-func (e *Engine) LastUsed() time.Time { return time.Time{} }

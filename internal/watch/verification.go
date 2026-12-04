@@ -75,13 +75,13 @@ func (r *Runner) resumeVerifications(ctx context.Context, now time.Time) bool {
 			}
 		}
 		result := *e.PendingResult
-		message := notify.Message{Priority: r.windowPriority(e.LastAttempt, 8, 5), Title: "🚨 学习通考勤未确认", Body: formatFailureBody(item, e.Code)}
+		message := notify.Message{Priority: r.windowPriority(e.LastAttempt, 8, 5), Title: "🚨 学习通" + signNoun(item) + "考勤未确认", Body: appendBodyLines(formatFailureBody(item, e.Code), r.signRelationLines(item))}
 		if err == nil {
 			result.Verified, result.StateSource, result.FetchedAt = true, "attendance", proof.FetchedAt
 			e.Status, e.AttendanceVerified, e.Code = "signed", true, ""
-			message = notify.Message{Priority: r.windowPriority(e.LastAttempt, 6, 5), Title: "✅ 学习通自动签到成功", Body: formatSuccessBody(item, result)}
+			message = notify.Message{Priority: r.windowPriority(e.LastAttempt, 6, 5), Title: "✅ 学习通自动" + signNoun(item) + "成功", Body: appendBodyLines(formatSuccessBody(item, result), r.signRelationLines(item))}
 			if !result.Submitted || result.State == "already_signed" {
-				message.Title = "✅ 学习通已签（非本次提交）"
+				message.Title = alreadySignedTitle(item)
 			}
 		} else {
 			e.Status = "failed"

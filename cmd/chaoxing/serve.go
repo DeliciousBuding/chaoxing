@@ -409,7 +409,6 @@ func watchCoreConfig(c watchConfig, stateDir string) (watch.Config, error) {
 		RepeatEvery:           time.Duration(c.RepeatSeconds) * time.Second,
 		MaxRepeats:            c.MaxRepeats,
 		Window:                c.Window,
-		Lead:                  time.Duration(c.LeadSeconds) * time.Second,
 		PollBefore:            time.Duration(c.PollBeforeMinutes) * time.Minute,
 		PollAfter:             time.Duration(c.PollAfterMinutes) * time.Minute,
 		GroupScanInterval:     time.Duration(c.GroupScanSeconds) * time.Second,
@@ -465,10 +464,6 @@ func watcherStale(now, startedAt, lastTick time.Time, ticks uint64) bool {
 		return false
 	}
 	return now.Sub(reference) > watchStaleAfter
-}
-
-func watchCaptureEnabled(w *watchConfig) bool {
-	return w != nil && w.Capture != nil && w.Capture.Enabled
 }
 
 func supervisorNotifier(c config) (notify.Sender, string, error) {

@@ -147,7 +147,6 @@ func watchWindows(configPath string, args []string) error {
 	before, after, err := watch.Padding(
 		time.Duration(c.Watch.PollBeforeMinutes)*time.Minute,
 		time.Duration(c.Watch.PollAfterMinutes)*time.Minute,
-		time.Duration(c.Watch.LeadSeconds)*time.Second,
 	)
 	if err != nil {
 		return err

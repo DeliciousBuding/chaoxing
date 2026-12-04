@@ -98,6 +98,40 @@ type activeInfo struct {
 	LocationLat   *float64 `json:"locationLatitude"`
 	LocationLng   *float64 `json:"locationLongitude"`
 	LocationRange flexInt  `json:"locationRange"`
+	SignInID      flexInt  `json:"signInId"`
+	SignOutID     flexInt  `json:"signOutId"`
+	SignOutTime   flexInt  `json:"signOutPublishTimeStamp"`
+}
+
+// noSignOutEvent is the upstream sentinel for "this activity has no sign-out
+// event". A negative value is used the same way.
+const noSignOutEvent = 4999
+
+// SignRelation is the upstream-declared pairing between a main sign-in and
+// its sign-out. A sign-out card names the main sign-in it closes; a main
+// sign-in card names the sign-out it will publish and when. Absent fields stay
+// absent: they are not inferred from titles or timing.
+type SignRelation struct {
+	Role             string     `json:"role"`
+	MainSignInID     string     `json:"main_sign_in_id,omitempty"`
+	SignOutID        string     `json:"sign_out_id,omitempty"`
+	SignOutPublishAt *time.Time `json:"sign_out_publish_at,omitempty"`
+}
+
+func signRelation(info activeInfo) SignRelation {
+	out := SignRelation{Role: SignRoleSignIn}
+	if info.SignInID.ok && info.SignInID.value > 0 {
+		out.Role = SignRoleSignOut
+		out.MainSignInID = strconv.FormatInt(info.SignInID.value, 10)
+		return out
+	}
+	if info.SignOutID.ok && info.SignOutID.value > 0 {
+		out.SignOutID = strconv.FormatInt(info.SignOutID.value, 10)
+	}
+	if info.SignOutTime.ok && info.SignOutTime.value > 0 && info.SignOutTime.value != noSignOutEvent {
+		out.SignOutPublishAt = msTime(info.SignOutTime.value)
+	}
+	return out
 }
 
 type locationResultPayload struct {
@@ -349,6 +383,31 @@ func (c *Client) verifySignActivityLocked(ctx context.Context, req SignRequest) 
 		err = fault("SIGN_VERIFICATION_PENDING", "attendance has not confirmed the accepted sign-in")
 	}
 	return result, err
+}
+
+// ReadSignRelation reads one activity's detail and returns its sign-in /
+// sign-out pairing. It never submits and never records attendance; the caller
+// still has to confirm the main sign-in separately.
+func (c *Client) ReadSignRelation(ctx context.Context, courseID, classID, activityID string) (SignRelation, error) {
+	if err := c.lock(ctx); err != nil {
+		return SignRelation{}, err
+	}
+	defer c.queries.Release()
+	if courseID == "" || classID == "" || activityID == "" {
+		return SignRelation{}, fault("INVALID_ARGUMENT", "course, class and activity IDs are required")
+	}
+	courses, err := c.fetchCourses(ctx)
+	if err != nil {
+		return SignRelation{}, err
+	}
+	if _, ok := findCourseClass(courses, courseID, classID); !ok {
+		return SignRelation{}, fault("NOT_FOUND", "course/class is not in the accessible list")
+	}
+	info, err := c.fetchActiveInfo(ctx, activityID)
+	if err != nil {
+		return SignRelation{}, err
+	}
+	return signRelation(info), nil
 }
 
 func findCourseClass(courses []Course, courseID, classID string) (Course, bool) {

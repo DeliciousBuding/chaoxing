@@ -14,8 +14,21 @@ import { teachingWeek, weekMatches } from "../lib/teaching-week";
 
 const signableTypes = ["normal_or_photo", "password", "gesture", "location", "qrcode", "photo"];
 
+// Sign cards always report `user_state: "unknown"`: the class feed never proves
+// attendance, and the signer rechecks it. So the manual action keys on
+// `signable` plus a supported sign type, never on that hint.
 function canSignRow(row: any) {
-  return Boolean(row.signable && row.user_state === "unsigned" && signableTypes.includes(row.sign_type));
+  return Boolean(row.signable && signableTypes.includes(row.sign_type));
+}
+
+// A sign-out card submits like a sign-in but reads as its own half of the
+// session, so both views label it from one place.
+function roleBadge(row: any) {
+  return row.sign_role === "signout" ? <Badge variant="warning" title={row.sign_role}>{labelFor("signRole", row.sign_role)}</Badge> : null;
+}
+
+function signVerb(row: any) {
+  return row.sign_role === "signout" ? "签退" : "签到";
 }
 
 function courseKey(course: { course_id: string; class_id: string }) {
@@ -325,6 +338,7 @@ export function Activities({ tools }: { tools: any[] }) {
                     </div>
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
                       <Badge title={row.kind}>{labelFor("activityKind", row.kind)}</Badge>
+                      {roleBadge(row)}
                       <Badge variant={row.sign_type === "unknown" ? "secondary" : "warning"} title={row.sign_type}>
                         {labelFor("signType", row.sign_type)}
                       </Badge>
@@ -333,7 +347,7 @@ export function Activities({ tools }: { tools: any[] }) {
                     <div className="mt-3 flex gap-2">
                       <Button size="sm" variant="outline" className="flex-1" onClick={() => void page(row)}>页面证据</Button>
                       {canSignRow(row) && (
-                        <Button size="sm" className="flex-1" onClick={() => beginSign(row)}>签到</Button>
+                        <Button size="sm" className="flex-1" onClick={() => beginSign(row)}>{signVerb(row)}</Button>
                       )}
                     </div>
                   </div>
@@ -366,7 +380,12 @@ export function Activities({ tools }: { tools: any[] }) {
                     <TableRow>
                       <TableCell>{row.course}</TableCell>
                       <TableCell className="font-medium">{row.title}</TableCell>
-                      <TableCell><Badge title={row.kind}>{labelFor("activityKind", row.kind)}</Badge></TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1.5">
+                          <Badge title={row.kind}>{labelFor("activityKind", row.kind)}</Badge>
+                          {roleBadge(row)}
+                        </div>
+                      </TableCell>
                       <TableCell>
                         <Badge variant={row.sign_type === "unknown" ? "secondary" : "warning"} title={row.sign_type}>
                           {labelFor("signType", row.sign_type)}
@@ -378,7 +397,7 @@ export function Activities({ tools }: { tools: any[] }) {
                         <div className="flex gap-2">
                           <Button size="sm" variant="outline" onClick={() => void page(row)}>页面证据</Button>
                           {canSignRow(row) && (
-                            <Button size="sm" onClick={() => beginSign(row)}>签到</Button>
+                            <Button size="sm" onClick={() => beginSign(row)}>{signVerb(row)}</Button>
                           )}
                         </div>
                       </TableCell>

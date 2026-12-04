@@ -69,7 +69,6 @@ type watchConfig struct {
 	AutoSignDelayMaxSecs  int                   `json:"auto_sign_delay_max_seconds,omitempty"`
 	RepeatSeconds         int                   `json:"repeat_seconds"`
 	MaxRepeats            int                   `json:"max_repeats"`
-	LeadSeconds           int                   `json:"lead_seconds"`
 	PollBeforeMinutes     int                   `json:"poll_before_minutes,omitempty"`
 	PollAfterMinutes      int                   `json:"poll_after_minutes,omitempty"`
 	GroupScanSeconds      int                   `json:"group_scan_seconds,omitempty"`

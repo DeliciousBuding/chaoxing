@@ -386,6 +386,7 @@ func parseIMAttachment(value string) (Activity, bool) {
 		ID: fmt.Sprint(sign.AID.value), CourseID: fmt.Sprint(sign.CourseInfo.CourseID.value),
 		ClassID: fmt.Sprint(sign.CourseInfo.ClassID.value), Course: sign.CourseInfo.CourseName,
 		Title: firstNonBlank(sign.Title, sign.SubTitle, sign.ATypeName), Kind: "signin",
+		SignRole:      signRole(sign.AType.value),
 		StartsAtTitle: strings.TrimSpace(sign.SubTitle),
 		State:         "active", UserState: "unknown", RawType: int(sign.AType.value), RawOtherID: int(signTypeNumber(sign.ATypeName)),
 		SignType: signType(signTypeNumber(sign.ATypeName)), Signable: true,

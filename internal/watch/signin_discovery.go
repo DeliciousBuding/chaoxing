@@ -53,6 +53,7 @@ func (r *Runner) rememberSignIns(items []upstream.Activity, class Class, now tim
 			priority = 9
 		}
 		body := fmt.Sprintf("课程：%s\n活动：%s\n活动状态：%s\n列表考勤状态：%s（提示，非独立考勤证明）\n类型：%s\n可自动处理：%t", firstNonBlank(item.Course, item.CourseID), firstNonBlank(item.Title, item.ID), item.State, item.UserState, item.SignType, r.cfg.AutoSign && item.Signable && autoSignType(item, class))
+		body = appendBodyLines(body, r.signRelationLines(item))
 		if item.EndsAt != nil {
 			body += "\n截止：" + item.EndsAt.In(shanghai).Format("01-02 15:04:05")
 		}
@@ -61,7 +62,7 @@ func (r *Runner) rememberSignIns(items []upstream.Activity, class Class, now tim
 		} else {
 			body += "\n该提醒只表示已发现；实际提交与考勤结果以独立通知为准。"
 		}
-		r.queueAlert(alertKey, notify.Message{Title: "🔔 学习通签到发现提醒", Body: body, Priority: priority}, now, nil)
+		r.queueAlert(alertKey, notify.Message{Title: "🔔 学习通" + signNoun(item) + "发现提醒", Body: body, Priority: priority}, now, nil)
 		if alert, ok := r.alerts[alertKey]; ok {
 			alert.NextAt = now
 			r.alerts[alertKey] = alert
@@ -128,7 +129,7 @@ func (r *Runner) closeSignWindow(item upstream.Activity, e entry, code string) b
 	e.LastAttempt = now
 	r.state[key(item)] = e
 	r.persistState()
-	r.queueAlert(key(item), notify.Message{Title: "🚨 学习通签到窗口已结束提醒", Body: formatFailureBody(item, code), Priority: r.windowPriority(now, 9, 5)}, now, nil)
+	r.queueAlert(key(item), notify.Message{Title: "🚨 学习通" + signNoun(item) + "窗口已结束提醒", Body: appendBodyLines(formatFailureBody(item, code), r.signRelationLines(item)), Priority: r.windowPriority(now, 9, 5)}, now, nil)
 	if alert, ok := r.alerts[key(item)]; ok {
 		alert.NextAt = now
 		r.alerts[key(item)] = alert
@@ -232,6 +233,9 @@ func (r *Runner) notificationDelay(now time.Time, delay time.Duration) time.Dura
 				delay = min(delay, max(time.Second, due.Sub(now)))
 			}
 		}
+	}
+	if wake, ok := r.signOutWake(now); ok {
+		delay = min(delay, wake)
 	}
 	return delay
 }

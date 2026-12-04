@@ -32,6 +32,14 @@ func (c *Client) activityDeferred(ctx context.Context, courseID, classID string)
 	return err
 }
 
+// Sign roles share one submission protocol and one activity kind. Upstream
+// publishes a sign-out as its own card (raw type 74) that closes the session
+// opened by a main sign-in, so the role is the only difference a caller needs.
+const (
+	SignRoleSignIn  = "signin"
+	SignRoleSignOut = "signout"
+)
+
 // Activity is the normalized, read-only projection of one class activity.
 type Activity struct {
 	ID            string `json:"id"`
@@ -40,6 +48,7 @@ type Activity struct {
 	Course        string `json:"course"`
 	Title         string `json:"title"`
 	Kind          string `json:"kind"`
+	SignRole      string `json:"sign_role,omitempty"`
 	State         string `json:"state"`
 	UserState     string `json:"user_state"`
 	StateSource   string `json:"state_source,omitempty"`
@@ -302,6 +311,9 @@ func normalizeActivity(raw rawActivity, co Course, ext string) Activity {
 		RawURL:        strings.TrimSpace(raw.URL),
 	}
 	a.SignType = signType(raw.OtherID.value)
+	if kind == "signin" {
+		a.SignRole = signRole(raw.Type.value)
+	}
 	// The list's userStatus is not an attendance receipt. In particular, an
 	// active, not-yet-signed card can contain userStatus=1. Preserve the hint,
 	// but let preSign and the independent attendance read decide completion.
@@ -337,6 +349,20 @@ func activityKind(rawType int64) string {
 		return "homework"
 	default:
 		return "activity"
+	}
+}
+
+// signRole reports which half of a sign-in/sign-out pair a card is. Only the
+// class feed carries this classification; the pairing itself comes from the
+// activity detail read.
+func signRole(rawType int64) string {
+	switch rawType {
+	case 2:
+		return SignRoleSignIn
+	case 74:
+		return SignRoleSignOut
+	default:
+		return ""
 	}
 }
 

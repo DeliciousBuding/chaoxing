@@ -209,6 +209,7 @@ func activitySchema() map[string]any {
 		"course":          stringSchema(),
 		"title":           stringSchema(),
 		"kind":            stringSchema("signin", "answer", "practice", "homework", "activity"),
+		"sign_role":       stringSchema("signin", "signout"),
 		"state":           stringSchema("active", "finished", "unknown"),
 		"user_state":      stringSchema("unsigned", "signed", "teacher_signed", "leave", "absence", "late", "leave_early", "expired", "unknown"),
 		"state_source":    stringSchema(),

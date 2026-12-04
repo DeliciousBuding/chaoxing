@@ -34,8 +34,3 @@ export function formatBeijingDate(value?: string | number | Date | null): string
   const parsed = asDate(value);
   return parsed ? dateOnly.format(parsed) : String(value);
 }
-
-export function beijingDateKey(value?: string | number | Date | null): string {
-  const formatted = formatBeijingDate(value);
-  return formatted === "—" ? formatted : formatted.replaceAll("/", "-");
-}

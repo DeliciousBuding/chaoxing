@@ -1,6 +1,6 @@
 # Sign-in protocol and reference comparison
 
-Last updated: 2026-10-30
+Last updated: 2026-12-04
 
 The comparison uses [ChaoxingSignFaker at aaa62a788bfb503aec95139501e7697e2feb85e2](https://github.com/aquamarine5/ChaoxingSignFaker/tree/aaa62a788bfb503aec95139501e7697e2feb85e2). It covers protocol behavior, not the Android UI, account sharing or every mobile feature. Chaoxing implements these requests independently; no reference source, signing keystore, model asset or embedded service credential is included.
 
@@ -25,6 +25,7 @@ Course-group history supplements the class feed. A sweep reads at most six group
 | Device identity envelope | RSA recovery preserves leading zero bytes and verifies PKCS#1 block type, padding, size and payload before reading the device fields. Tests use a generated key, not upstream private material. | `TestDeviceIdentityRecoveryPreservesLeadingZeroAndChecksPadding` |
 | Device refusal | A duplicate-device rejection is terminal. The service reports it without automatically replacing the stable device identity. | `TestCaptchaScopeAndJSONPTerminator` |
 | Completion | Submission acceptance and independent attendance confirmation are separate. Pending confirmation resumes read-only and never resubmits merely because a feed ended or disappeared. | `internal/watch/verification_test.go` |
+| Sign-out pairing | A sign-out card (raw type 74) submits through the same request chain as a sign-in. Its detail names the main sign-in in `signInId`; a main sign-in names its sign-out in `signOutId` and its publish time in `signOutPublishTimeStamp`, where `4999`, a negative value or an absent field means no sign-out event. Absent pairing fields stay unknown and are never inferred from titles or timing. | `TestReadSignRelationPairsSignOutWithMainSignIn`, `TestReadSignRelationReportsScheduledSignOut`, `TestReadSignRelationRejectsClassOutsideAccount` |
 
 ## Deliberate boundaries
 

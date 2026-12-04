@@ -283,7 +283,7 @@ func TestWatchTickRecoversPanicAndResetsCounter(t *testing.T) {
 
 func TestWatchNextDelayIdlesOutsideClassAndWakesBeforeStart(t *testing.T) {
 	r, err := New(Config{
-		Interval: time.Minute, Window: "07:30-22:30", Lead: 2 * time.Minute,
+		Interval: time.Minute, Window: "07:30-22:30", PollBefore: 2 * time.Minute,
 		Classes: []Class{{
 			CourseID: "c", ClassID: "k",
 			Schedule: []Schedule{{Days: []string{"Tue"}, Start: "08:00", End: "09:40"}},
@@ -859,39 +859,6 @@ func TestWatchPollsOnlyDuringClassSchedule(t *testing.T) {
 	}
 }
 
-func TestWatchLeadMinusOneStartsExactlyAtClassTime(t *testing.T) {
-	src := &fakeSource{items: []upstream.Activity{signIn("c", "k", "1", true)}}
-	class := Class{CourseID: "c", ClassID: "k", Schedule: []Schedule{{Days: []string{"Tue"}, Start: "09:00", End: "09:40"}}}
-	r, err := New(Config{Interval: time.Minute, Lead: -time.Second, Classes: []Class{class}}, src, &fakeSender{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.now = func() time.Time { return time.Date(2026, 10, 20, 8, 59, 0, 0, shanghai) }
-	r.Tick(context.Background())
-	if src.calls != 0 {
-		t.Fatalf("polled before start: %d", src.calls)
-	}
-	r.now = func() time.Time { return time.Date(2026, 10, 20, 9, 0, 0, 0, shanghai) }
-	r.Tick(context.Background())
-	if src.calls != 1 {
-		t.Fatalf("did not poll at start: %d", src.calls)
-	}
-}
-
-func TestWatchLeadUsesSeconds(t *testing.T) {
-	src := &fakeSource{}
-	class := Class{CourseID: "c", ClassID: "k", Schedule: []Schedule{{Days: []string{"Tue"}, Start: "09:00", End: "09:40"}}}
-	r, err := New(Config{Interval: time.Minute, Lead: 90 * time.Second, Classes: []Class{class}}, src, &fakeSender{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.now = func() time.Time { return time.Date(2026, 10, 20, 8, 58, 30, 0, shanghai) }
-	r.Tick(context.Background())
-	if src.calls != 1 {
-		t.Fatalf("90-second lead was truncated: %d", src.calls)
-	}
-}
-
 func TestWatchInvalidStateIsPreservedAndStartsDegraded(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "watch-state.json")
 	if err := os.WriteFile(path, []byte("not-json"), 0o600); err != nil {
@@ -940,7 +907,7 @@ func TestWatchPrunesOldStateEvenWhenActivityRemainsInFeed(t *testing.T) {
 	}
 }
 
-func TestWatchRejectsInvalidJitterAndLead(t *testing.T) {
+func TestWatchRejectsInvalidIntervalAndJitter(t *testing.T) {
 	class := []Class{{CourseID: "c", ClassID: "k"}}
 	if _, err := New(Config{
 		Interval: 5 * time.Second, Classes: class, StatePath: t.TempDir() + "/state.json",
@@ -953,8 +920,8 @@ func TestWatchRejectsInvalidJitterAndLead(t *testing.T) {
 	if _, err := New(Config{Interval: time.Minute, IntervalJitterPercent: -1, Classes: class}, &fakeSource{}, &fakeSender{}, nil); err == nil {
 		t.Fatal("negative jitter accepted")
 	}
-	if _, err := New(Config{Interval: time.Minute, Lead: -2 * time.Second, Classes: class}, &fakeSource{}, &fakeSender{}, nil); err == nil {
-		t.Fatal("invalid lead accepted")
+	if _, err := New(Config{Interval: time.Minute, PollBefore: -time.Second, Classes: class}, &fakeSource{}, &fakeSender{}, nil); err == nil {
+		t.Fatal("negative padding accepted")
 	}
 }
 
@@ -1293,7 +1260,7 @@ func TestAnswerAlertTitleByKind(t *testing.T) {
 	}
 }
 
-func TestWindowsIncludeLeadAndMergeContiguousMinutes(t *testing.T) {
+func TestWindowsIncludePaddingAndMergeContiguousMinutes(t *testing.T) {
 	classes := []Class{{
 		CourseID: "course", ClassID: "class",
 		Schedule: []Schedule{{Days: []string{"Tue"}, Start: "08:00", End: "09:40"}},
@@ -1315,21 +1282,20 @@ func TestWindowsIncludeLeadAndMergeContiguousMinutes(t *testing.T) {
 	}
 }
 
-func TestPaddingDefaultsToTwentyMinutesAndKeepsLegacyLead(t *testing.T) {
-	before, after, err := Padding(0, 0, 0)
+func TestPaddingDefaultsToTwentyMinutesAndKeepsExplicitSides(t *testing.T) {
+	before, after, err := Padding(0, 0)
 	if err != nil || before != 20*time.Minute || after != 20*time.Minute {
 		t.Fatalf("default padding=%s/%s err=%v", before, after, err)
 	}
-	before, after, err = Padding(0, 0, 90*time.Second)
-	if err != nil || before != 90*time.Second || after != 0 {
-		t.Fatalf("legacy padding=%s/%s err=%v", before, after, err)
+	before, after, err = Padding(2*time.Minute, 0)
+	if err != nil || before != 2*time.Minute || after != 20*time.Minute {
+		t.Fatalf("partial padding=%s/%s err=%v", before, after, err)
 	}
-	before, after, err = Padding(0, 0, -time.Second)
-	if err != nil || before != 0 || after != 0 {
-		t.Fatalf("legacy exact-start padding=%s/%s err=%v", before, after, err)
-	}
-	if _, _, err := Padding(31*time.Minute, 20*time.Minute, 0); err == nil {
+	if _, _, err := Padding(31*time.Minute, 20*time.Minute); err == nil {
 		t.Fatal("oversized padding accepted")
+	}
+	if _, _, err := Padding(20*time.Minute, -time.Second); err == nil {
+		t.Fatal("negative padding accepted")
 	}
 }
 
@@ -1361,7 +1327,7 @@ func TestTeachingWeekAndScheduleWeeks(t *testing.T) {
 }
 
 func TestScheduleUsesTwentyMinutePaddingAndCrossMidnight(t *testing.T) {
-	before, after, _ := Padding(0, 0, 0)
+	before, after, _ := Padding(0, 0)
 	class := Class{Schedule: []Schedule{{Days: []string{"Tue"}, Start: "08:00", End: "09:40"}}}
 	if classActive(time.Date(2026, 10, 20, 7, 39, 59, 0, shanghai), class, before, after, time.Time{}) {
 		t.Fatal("active before twenty-minute padding")
