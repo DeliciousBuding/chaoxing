@@ -206,3 +206,37 @@ func TestAnnouncedSignOutPollsAreBounded(t *testing.T) {
 		t.Fatalf("announced sign-out reads=%d want %d", source.calls, maxSignOutPolls)
 	}
 }
+
+func TestFinishedSignOutStillResolvesItsMainSignIn(t *testing.T) {
+	now := time.Date(2026, 12, 4, 20, 16, 0, 0, shanghai)
+	ended := now.Add(-2 * time.Hour)
+	item := signIn("c", "k", "out-1", false)
+	item.SignRole, item.State, item.EndsAt = upstream.SignRoleSignOut, "finished", &ended
+	stale := signIn("c", "k", "out-old", false)
+	stale.SignRole, stale.State, stale.EndsAt = upstream.SignRoleSignOut, "finished", &[]time.Time{now.Add(-30 * time.Hour)}[0]
+	main := signIn("c", "k", "main-1", false)
+	main.State, main.EndsAt = "finished", &ended
+	source, sender := &fakeSource{items: []upstream.Activity{item, stale, main}}, &fakeSender{}
+	signer := &relationSigner{
+		relations: map[string]upstream.SignRelation{"out-1": {Role: upstream.SignRoleSignOut, MainSignInID: "main-1"}},
+		verified:  map[string]bool{"main-1": true},
+	}
+	r, err := New(Config{Interval: time.Minute, AutoSign: true, StatePath: filepath.Join(t.TempDir(), "watch.json"), Classes: []Class{{CourseID: "c", ClassID: "k"}}}, source, sender, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.now = func() time.Time { return now }
+	r.Tick(context.Background())
+	if e := r.state[key(item)]; e.Relation == nil || e.Relation.MainSignInID != "main-1" || e.MainAttendance != "confirmed" {
+		t.Fatalf("finished sign-out lost its pairing: %+v", e)
+	}
+	if e := r.state[key(stale)]; e.Relation != nil || e.RelationAttempts != 0 {
+		t.Fatalf("stale sign-out was read: %+v", e)
+	}
+	if e := r.state[key(main)]; e.Relation != nil || e.RelationAttempts != 0 {
+		t.Fatalf("finished main sign-in was read: %+v", e)
+	}
+	if len(signer.reads) != 1 || signer.reads[0] != "out-1" {
+		t.Fatalf("unexpected pairing reads: %v", signer.reads)
+	}
+}

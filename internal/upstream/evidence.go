@@ -219,7 +219,7 @@ func safeResponseEvidence(path string, body []byte) map[string]any {
 		data, ok := envelope["data"].(map[string]any)
 		out["data_object"] = ok
 		if ok {
-			for _, key := range []string{"status", "createtime", "updatetime", "otherId", "ifphoto", "ifNeedVCode", "openCheckFaceFlag"} {
+			for _, key := range []string{"status", "createtime", "updatetime", "otherId", "ifphoto", "ifNeedVCode", "openCheckFaceFlag", "signInId", "signOutId", "signOutPublishTimeStamp"} {
 				if value, present := data[key]; present {
 					out[key] = safeNumber(value)
 				}

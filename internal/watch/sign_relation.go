@@ -21,18 +21,22 @@ const (
 	maxSignOutPolls = 3
 )
 
-// refreshSignRelations records the upstream pairing for newly seen active sign
-// cards and, for a sign-out, the independent attendance state of the main
-// sign-in it closes. Reads are bounded and never block discovery: a failed
-// read leaves the pairing unknown instead of guessing one from the title.
+// refreshSignRelations records the upstream pairing for sign cards and, for a
+// sign-out, the independent attendance state of the main sign-in it closes. An
+// active sign card is read once when it appears; a sign-out that already ended
+// within the last day is read once too, so a session the watcher missed still
+// reports which sign-in it closes. Reads are bounded and never block
+// discovery: a failed read leaves the pairing unknown instead of guessing one
+// from the title.
 func (r *Runner) refreshSignRelations(ctx context.Context, items []upstream.Activity, class Class) {
 	reader, ok := r.signer.(SignRelationReader)
 	if !ok {
 		return
 	}
+	now := r.now()
 	reads := 0
 	for _, item := range items {
-		if item.CourseID != class.CourseID || item.ClassID != class.ClassID || item.Kind != "signin" || !item.Signable || item.State != "active" {
+		if item.CourseID != class.CourseID || item.ClassID != class.ClassID || item.Kind != "signin" || !relationEligible(item, now) {
 			continue
 		}
 		k := key(item)
@@ -53,7 +57,7 @@ func (r *Runner) refreshSignRelations(ctx context.Context, items []upstream.Acti
 				continue
 			}
 			e.Relation = &relation
-			if relation.Role == upstream.SignRoleSignIn && relation.SignOutPublishAt != nil && relation.SignOutPublishAt.After(r.now()) && e.SignOutDueAt.IsZero() {
+			if relation.Role == upstream.SignRoleSignIn && relation.SignOutPublishAt != nil && relation.SignOutPublishAt.After(now) && e.SignOutDueAt.IsZero() {
 				e.SignOutDueAt = *relation.SignOutPublishAt
 			}
 		}
@@ -71,6 +75,18 @@ func (r *Runner) refreshSignRelations(ctx context.Context, items []upstream.Acti
 	if reads > 0 {
 		r.persistState()
 	}
+}
+
+// relationEligible keeps pairing reads to cards where a pairing can still
+// matter: an active sign card, or a sign-out that ended within the last day.
+func relationEligible(item upstream.Activity, now time.Time) bool {
+	if item.Signable && item.State == "active" {
+		return true
+	}
+	if item.SignRole != upstream.SignRoleSignOut || item.State != "finished" || item.EndsAt == nil {
+		return false
+	}
+	return now.Sub(*item.EndsAt) < 24*time.Hour
 }
 
 // resolveSignOutDue drops an announced sign-out once the class feed actually
