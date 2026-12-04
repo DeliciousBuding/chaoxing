@@ -1209,8 +1209,8 @@ func (r *Runner) processActivities(ctx context.Context, active map[string]upstre
 			// because two timetable rows share the same padding window.
 			if !ambiguous || r.cfg.LocationResolver == nil {
 				log.Printf(
-					"activity watch: sign_candidate activity=%s class=%s user_state=%s raw_user_status=%d signable=%t schedule=%s",
-					item.ID, item.ClassID, item.UserState, item.RawUserStatus, item.Signable, scheduleKey,
+					"activity watch: sign_candidate activity=%s class=%s role=%s user_state=%s raw_user_status=%d signable=%t schedule=%s",
+					item.ID, item.ClassID, orDash(item.SignRole), item.UserState, item.RawUserStatus, item.Signable, scheduleKey,
 				)
 				changed = r.autoSign(ctx, classes[k], item, e, scheduleKey) || changed
 				continue
@@ -1622,8 +1622,8 @@ func (r *Runner) autoSign(ctx context.Context, class Class, item upstream.Activi
 	}
 	completed := r.now().UTC()
 	log.Printf(
-		"activity watch: auto sign result activity=%s class=%s status=%s method=%s code=%s submitted=%t verified=%t state_source=%s started_at=%s completed_at=%s duration_ms=%d",
-		item.ID, item.ClassID, next.Status, next.Method, next.Code, result.Submitted, result.Verified, result.StateSource,
+		"activity watch: auto sign result activity=%s class=%s role=%s status=%s method=%s code=%s submitted=%t verified=%t state_source=%s started_at=%s completed_at=%s duration_ms=%d",
+		item.ID, item.ClassID, orDash(item.SignRole), next.Status, next.Method, next.Code, result.Submitted, result.Verified, result.StateSource,
 		started.Format(time.RFC3339Nano), completed.Format(time.RFC3339Nano), completed.Sub(started).Milliseconds(),
 	)
 	return true

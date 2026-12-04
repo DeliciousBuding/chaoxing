@@ -254,3 +254,27 @@ func TestEvidenceRotationBoundedAndRejectsSymlinks(t *testing.T) {
 		t.Fatal("unrelated target changed")
 	}
 }
+
+func TestEvidenceAttributesActivityOutsideSignAttempt(t *testing.T) {
+	c := academicClient(t, []Course{{ID: "c", ClassID: "k"}}, roundtrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/v2/apis/active/getPPTActiveInfo" {
+			t.Fatalf("unexpected request %s", r.URL.Path)
+		}
+		return response(r, `{"result":1,"data":{"otherId":4,"signInId":9001}}`), nil
+	}))
+	if _, err := c.ReadSignRelation(context.Background(), "c", "k", "9002"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(c.evidence.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var row map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row["endpoint"] != "/v2/apis/active/getPPTActiveInfo" || row["activity_id"] != "9002" || row["activeId"] != "9002" {
+		t.Fatalf("pairing read is not attributable: %+v", row)
+	}
+}

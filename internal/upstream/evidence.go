@@ -174,6 +174,15 @@ func (c *Client) observeResponse(ctx context.Context, method string, u *url.URL,
 			event[key] = value
 		}
 	}
+	// Every activity-scoped endpoint names the same activity in its query.
+	// Keep one key for it so a read outside a sign attempt, such as a pairing
+	// or attendance read, is attributable the same way as a submission.
+	for _, key := range []string{"activeId", "activePrimaryId", "aid"} {
+		if value := u.Query().Get(key); value != "" && len(value) <= 96 {
+			event["activity_id"] = value
+			break
+		}
+	}
 	if requestErr != nil {
 		event["retry_after_seconds"] = SafeFault(requestErr).RetryAfterSeconds
 		event["retry_after_source"] = SafeFault(requestErr).RetryAfterSource

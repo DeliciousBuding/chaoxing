@@ -71,6 +71,11 @@ func (r *Runner) refreshSignRelations(ctx context.Context, items []upstream.Acti
 			}
 		}
 		r.state[k] = e
+		log.Printf(
+			"activity watch: sign relation activity=%s class=%s role=%s main_sign_in=%s sign_out=%s publish_at=%s main_attendance=%s",
+			item.ID, class.ClassID, e.Relation.Role, orDash(e.Relation.MainSignInID), orDash(e.Relation.SignOutID),
+			optionalTime(e.Relation.SignOutPublishAt), orDash(e.MainAttendance),
+		)
 	}
 	if reads > 0 {
 		r.persistState()
@@ -103,12 +108,17 @@ func (r *Runner) resolveSignOutDue(items []upstream.Activity, class Class) {
 		return
 	}
 	prefix := class.CourseID + ":" + class.ClassID + ":"
+	resolved := false
 	for k, e := range r.state {
 		if !strings.HasPrefix(k, prefix) || (e.SignOutDueAt.IsZero() && e.SignOutPolls == 0) {
 			continue
 		}
 		e.SignOutDueAt, e.SignOutPolls = time.Time{}, 0
 		r.state[k] = e
+		resolved = true
+	}
+	if resolved {
+		log.Printf("activity watch: signout publish resolved class=%s", class.ClassID)
 	}
 }
 
@@ -122,6 +132,7 @@ func (r *Runner) claimSignOutPoll(class Class, now time.Time) bool {
 			continue
 		}
 		e.SignOutPolls++
+		log.Printf("activity watch: signout publish poll class=%s activity=%s due=%s attempt=%d/%d", class.ClassID, strings.TrimPrefix(k, prefix), e.SignOutDueAt.In(shanghai).Format(time.RFC3339), e.SignOutPolls, maxSignOutPolls)
 		if e.SignOutPolls >= maxSignOutPolls {
 			e.SignOutDueAt, e.SignOutPolls = time.Time{}, 0
 		}
@@ -202,6 +213,21 @@ func (r *Runner) signRelationLines(item upstream.Activity) []string {
 		return append(lines, "签退安排：上游已设置签退，将于 "+relation.SignOutPublishAt.In(shanghai).Format("01-02 15:04")+" 发布")
 	}
 	return lines
+}
+
+// orDash keeps log fields aligned: an unknown value is "-" rather than empty.
+func orDash(value string) string {
+	if value == "" {
+		return "-"
+	}
+	return value
+}
+
+func optionalTime(value *time.Time) string {
+	if value == nil {
+		return "-"
+	}
+	return value.In(shanghai).Format(time.RFC3339)
 }
 
 func appendBodyLines(body string, lines []string) string {

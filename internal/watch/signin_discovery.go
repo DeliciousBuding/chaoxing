@@ -67,7 +67,7 @@ func (r *Runner) rememberSignIns(items []upstream.Activity, class Class, now tim
 			alert.NextAt = now
 			r.alerts[alertKey] = alert
 		}
-		log.Printf("activity watch: signin discovered activity=%s state=%s user_state=%s signable=%t", item.ID, item.State, item.UserState, item.Signable)
+		log.Printf("activity watch: signin discovered activity=%s role=%s state=%s user_state=%s signable=%t", item.ID, orDash(item.SignRole), item.State, item.UserState, item.Signable)
 	}
 	r.persistState()
 }
