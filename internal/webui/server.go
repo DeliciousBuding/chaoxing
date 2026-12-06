@@ -153,6 +153,7 @@ type Config struct {
 	Avatar            AvatarSource
 	CourseCover       CourseCoverSource
 	MaterialDownload  MaterialDownloadSource
+	MaterialStream    MaterialStreamSource
 	ObjectDownload    ObjectDownloadSource
 	Location          location.Service
 	Map               *location.MapConfig

@@ -904,6 +904,13 @@ func serve() error {
 			}
 			return client.DownloadMaterial(ctx, req)
 		},
+		MaterialStream: func(ctx context.Context, account string, req upstream.DownloadMaterialRequest, onHeaders func(filename string, sizeBytes int64), dst io.Writer) (upstream.DownloadMaterialResult, error) {
+			client, err := upstreamClientForAccount(account)
+			if err != nil {
+				return upstream.DownloadMaterialResult{}, err
+			}
+			return client.StreamMaterial(ctx, req, onHeaders, dst)
+		},
 		ObjectDownload: func(ctx context.Context, account, objectID, filename string) (upstream.DownloadMaterialResult, error) {
 			client, err := upstreamClientForAccount(account)
 			if err != nil {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.6.2 — 2026-12-06
+
+- Stream Web UI course material downloads (`GET /api/materials/download`) directly through `StreamMaterial` with constant buffer memory and `Content-Length`, eliminating up to 50 MiB RAM buffering on router deployments.
+- Allow OAuth DCR registrations that omit `scope` (per RFC 7591) to request any server-supported scope for explicit owner consent on `/oauth/consent`, while keeping explicit `scope` registrations (such as `chaoxing.read`) strictly bounded.
+- Split `internal/upstream/data.go` into focused domain modules (`exams.go`, `notices.go`) with zero API or schema changes.
+- Upgrade SHA-pinned GitHub Actions in `.github/workflows/ci.yml` and `release.yml` to Node 24-native stable releases (`checkout` v7, `setup-go` v7, `setup-node` v7, `upload-artifact` v7, `download-artifact` v8).
+
 ## 0.6.1 — 2026-12-06
 
 - Fall back to the verified sign-identity endpoint in `profile.get` (`get_profile`) when `i.chaoxing.com/base` uses an alternate layout, preserving school/semester enrichment when present.

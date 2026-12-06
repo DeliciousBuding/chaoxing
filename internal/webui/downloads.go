@@ -2,9 +2,11 @@ package webui
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 )
 
 type MaterialDownloadSource func(ctx context.Context, account string, req upstream.DownloadMaterialRequest) (upstream.DownloadMaterialResult, error)
+type MaterialStreamSource func(ctx context.Context, account string, req upstream.DownloadMaterialRequest, onHeaders func(filename string, sizeBytes int64), dst io.Writer) (upstream.DownloadMaterialResult, error)
 type ObjectDownloadSource func(ctx context.Context, account, objectID, filename string) (upstream.DownloadMaterialResult, error)
 
 func (s *Server) registerDownloadRoutes(mux *http.ServeMux) {
@@ -26,7 +29,7 @@ func (s *Server) downloadMaterialStream(w http.ResponseWriter, r *http.Request) 
 		writeError(w, 401, "UNAUTHENTICATED", "login required")
 		return
 	}
-	if s.cfg.MaterialDownload == nil {
+	if s.cfg.MaterialStream == nil && s.cfg.MaterialDownload == nil {
 		writeError(w, 404, "UNSUPPORTED", "material download unavailable")
 		return
 	}
@@ -44,6 +47,18 @@ func (s *Server) downloadMaterialStream(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
+	if s.cfg.MaterialStream != nil {
+		headersSent := false
+		_, err := s.cfg.MaterialStream(ctx, account, req, func(filename string, sizeBytes int64) {
+			headersSent = true
+			writeAttachmentHeaders(w, filename, "application/octet-stream", sizeBytes)
+		}, w)
+		if err != nil && !headersSent {
+			f := upstream.SafeFault(err)
+			writeError(w, faultHTTPStatus(f.Code), f.Code, f.Message)
+		}
+		return
+	}
 	res, err := s.cfg.MaterialDownload(ctx, account, req)
 	if err != nil {
 		f := upstream.SafeFault(err)
@@ -116,7 +131,7 @@ func (s *Server) downloadScheduleICS(w http.ResponseWriter, r *http.Request) {
 	writeAttachmentDownload(w, filename, "text/calendar; charset=utf-8", []byte(ics))
 }
 
-func writeAttachmentDownload(w http.ResponseWriter, filename, contentType string, body []byte) {
+func writeAttachmentHeaders(w http.ResponseWriter, filename, contentType string, sizeBytes int64) {
 	base := filepath.Base(strings.TrimSpace(filename))
 	if base == "" || base == "." || base == ".." {
 		base = "download.bin"
@@ -126,7 +141,14 @@ func writeAttachmentDownload(w http.ResponseWriter, filename, contentType string
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", `attachment; filename="download"; filename*=UTF-8''`+url.PathEscape(base))
+	if sizeBytes > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(sizeBytes, 10))
+	}
 	w.WriteHeader(http.StatusOK)
+}
+
+func writeAttachmentDownload(w http.ResponseWriter, filename, contentType string, body []byte) {
+	writeAttachmentHeaders(w, filename, contentType, int64(len(body)))
 	_, _ = w.Write(body)
 }
 

@@ -111,6 +111,10 @@ func validScope(scope string) bool {
 	}
 }
 
+func allSupportedScopes() string {
+	return strings.Join([]string{scopeRead, scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeDownload, scopeFace}, " ")
+}
+
 func scopeSubset(requested, allowed string) bool {
 	if requested == "" {
 		return true

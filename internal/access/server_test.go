@@ -278,6 +278,27 @@ func TestReadRegistrationCannotRequestSignScope(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestEmptyDCRScopeAllowsOwnerConsentOfSupportedScopes(t *testing.T) {
+	_, h := setup(t, config(t))
+	reg := request(h, "POST", "/oauth/register", `{"client_name":"Dynamic MCP Client","redirect_uris":["https://client.example.com/callback"]}`, "application/json")
+	if reg.Code != 201 {
+		t.Fatalf("register status=%d body=%s", reg.Code, reg.Body.String())
+	}
+	cid := bodyMap(t, reg)["client_id"].(string)
+	q := url.Values{
+		"client_id":             {cid},
+		"response_type":         {"code"},
+		"redirect_uri":          {"https://client.example.com/callback"},
+		"scope":                 {scopeRead + " " + scopeSign + " " + scopeDownload},
+		"code_challenge_method": {"S256"},
+		"code_challenge":        {strings.Repeat("c", 43)},
+	}
+	w := request(h, "GET", "/oauth/authorize?"+q.Encode(), "", "")
+	if w.Code != 302 || !strings.HasPrefix(w.Header().Get("Location"), "/oauth/login?next=") {
+		t.Fatalf("expected 302 to login for empty-scope DCR client, got %d loc=%q body=%s", w.Code, w.Header().Get("Location"), w.Body.String())
+	}
+}
 func TestRefreshConcurrentSingleWinner(t *testing.T) {
 	_, h := setup(t, config(t))
 	f := authorizeFlow(t, h)

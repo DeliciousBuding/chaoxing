@@ -289,10 +289,14 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, 400, "invalid_client_metadata")
 		return
 	}
-	scope, scopeOK := normalizeScope(req.Scope)
-	if !scopeOK {
-		oauthError(w, 400, "invalid_client_metadata")
-		return
+	scope := allSupportedScopes()
+	if strings.TrimSpace(req.Scope) != "" {
+		var scopeOK bool
+		scope, scopeOK = normalizeScope(req.Scope)
+		if !scopeOK {
+			oauthError(w, 400, "invalid_client_metadata")
+			return
+		}
 	}
 	for _, g := range req.Grants {
 		if g != "authorization_code" && g != "refresh_token" {
