@@ -55,13 +55,30 @@ func parseProfileHTML(b []byte) (AccountProfile, error) {
 }
 
 func (c *Client) profile(ctx context.Context) (any, error) {
-	b, err := c.get(ctx, basePageURL)
-	if err != nil {
-		return nil, err
+	p := AccountProfile{FetchedAt: time.Now().UTC()}
+	if b, err := c.get(ctx, basePageURL); err == nil {
+		if parsed, parseErr := parseProfileHTML(b); parseErr == nil {
+			p = parsed
+		}
 	}
-	p, err := parseProfileHTML(b)
-	if err != nil {
-		return nil, err
+	if p.Name == "" || p.UID == "" || p.FID == "" {
+		if identity, err := c.fetchSignIdentity(ctx); err == nil {
+			if p.Name == "" {
+				p.Name = strings.TrimSpace(identity.Name)
+			}
+			if p.UID == "" {
+				p.UID = strings.TrimSpace(identity.UID)
+				if p.UID == "" {
+					p.UID = strings.TrimSpace(identity.PUID)
+				}
+			}
+			if p.FID == "" {
+				p.FID = strings.TrimSpace(identity.FID)
+			}
+		}
+	}
+	if p.Name == "" && p.School == "" && p.UID == "" && p.FID == "" {
+		return nil, fault("UPSTREAM_SCHEMA", "profile fields unavailable from base page and identity endpoint")
 	}
 	// Enrich semester metadata from cached schedule if available, or a single
 	// lightweight current-week schedule read (best-effort; never fails profile).

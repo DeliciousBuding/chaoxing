@@ -1,7 +1,7 @@
 #!/bin/sh
 # Recover the service after procd's bounded respawn (5 crashes/hour) gives up.
 # Installed on the router as /usr/local/sbin/chaoxing-watchdog and invoked from
-# cron through cudy-run, which provides locking, a timeout and failure alerts.
+# cron through an operator wrapper that provides locking, a timeout and failure alerts.
 # It never touches a live process and rate-limits its own start attempts.
 set -u
 
@@ -9,7 +9,7 @@ if pidof chaoxing >/dev/null 2>&1; then
     exit 0
 fi
 
-STATE=/mnt/sda1/services/chaoxing/.watchdog-last-start
+STATE="${CHAOXING_WATCHDOG_STATE:-/var/lib/chaoxing/.watchdog-last-start}"
 NOW=$(date +%s)
 LAST=0
 if [ -f "$STATE" ]; then

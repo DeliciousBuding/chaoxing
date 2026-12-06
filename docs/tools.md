@@ -1,6 +1,6 @@
 # Tools and coverage
 
-Chaoxing exposes 47 operations (contract v16) through the CLI, local daemon and HTTP MCP. The operation registry in `internal/operation/registry.go` defines their names, arguments, schemas and required OAuth scopes; `internal/upstream` implements source reads, in-memory document text extraction, unified agent event feeds, allowlisted read-only page fetches, activity/group discovery, work parsing, assignment-to-work bridging, activity-page evidence collection, rapid answers, uploads, downloads and sign-in; `internal/answer` implements the configurable answer-provider chain; `internal/workdraft` validates and persists local answer drafts.
+Chaoxing exposes 46 operations (contract v16) through the CLI, local daemon and HTTP MCP. The operation registry in `internal/operation/registry.go` defines their names, arguments, schemas and required OAuth scopes; `internal/upstream` implements source reads, in-memory document text extraction, unified agent event feeds, allowlisted read-only page fetches, activity/group discovery, work parsing, assignment-to-work bridging, activity-page evidence collection, rapid answers, uploads, downloads and sign-in; `internal/answer` implements the configurable answer-provider chain; `internal/workdraft` validates and persists local answer drafts.
 
 ## Calls, schemas and transport results
 

@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-06
+
+- Fall back to the verified sign-identity endpoint in `profile.get` (`get_profile`) when `i.chaoxing.com/base` uses an alternate layout, preserving school/semester enrichment when present.
+- Neutralize remaining personal naming/path defaults in `deploy/chaoxing-watchdog.sh` (configurable via `CHAOXING_WATCHDOG_STATE`) and `internal/controlplane/controlplane_test.go`, and align documented operation count (`46`) with `get_capabilities`.
+
 ## 0.6.0 — 2026-12-06
 
-- **Contract v16 (47 operations) — full agent-first read, document extraction and unified feed upgrade**:
+- **Contract v16 (46 operations) — full agent-first read, document extraction and unified feed upgrade**:
   - Add `profile.get` (`get_profile`), `schedule.get` full-semester aggregation (`all_weeks=true`, 6h cache, `current_week`, `lesson_times`), `schedule.today` (`get_today_schedule`, today's lessons + 14-day next-lesson countdown in `Asia/Shanghai`, explicitly decoupled from official school/sign-in timetables), and `schedule.ics` (`export_schedule_ics`, RFC 5545 `.ics` with 30-minute reminders).
   - Upgrade course materials with subfolder drill-down (`folder_data_id`/`folder_enc`), bounded recursive search (`materials.search` / `find_materials`), course-name shorthand resolution (`course`), two-phase metadata probing (`materials.plan` / `plan_material_download`), zero-disk-write in-memory text extraction (`materials.read` / `read_material` supporting plain text, code, text-based PDF, DOCX, PPTX and XLSX), and streaming local downloads (`materials.download` / `download_material` under dedicated `chaoxing.download` OAuth scope, constant-memory `io.Copy` into `<state_dir>/downloads/`).
   - Upgrade `assignments.get` with structured `detail_meta`, `questions` and embedded `attachments` (`object_id`), add `assignments.attachment_read` (`read_attachment`, zero-disk-write text extraction), and add `assignments.deadlines` (`get_homework_deadlines` with `current_semester_only` and `horizon_days` filtering) plus `chapters.overview` (`get_progress_overview`) and `pan.list` (`list_pan_files`).

@@ -67,16 +67,16 @@ func TestBootstrapOwnerRenameAndPasswordRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err = Open(path, "delicious233", nextHash)
+	store, err = Open(path, "rotated-owner", nextHash)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	owner, err := store.Authenticate(context.Background(), "delicious233", "rotated-owner-password")
+	owner, err := store.Authenticate(context.Background(), "rotated-owner", "rotated-owner-password")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if owner.Username != "delicious233" || owner.DisplayName != "delicious233" || owner.Role != RoleOwner {
+	if owner.Username != "rotated-owner" || owner.DisplayName != "rotated-owner" || owner.Role != RoleOwner {
 		t.Fatalf("unexpected owner after rotation: %+v", owner)
 	}
 	if _, err := store.Authenticate(context.Background(), "owner", "rotated-owner-password"); !errors.Is(err, ErrInvalidCredentials) {
