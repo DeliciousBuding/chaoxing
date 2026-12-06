@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,6 +75,12 @@ func parseBusiness(argv []string) (request, bool, error) {
 		}
 		if f.Type == "integer" || f.Type == "number" {
 			r.Arguments[key] = json.Number(argv[i])
+		} else if f.Type == "boolean" {
+			b, err := strconv.ParseBool(argv[i])
+			if err != nil {
+				return r, true, &upstream.Fault{Code: "INVALID_ARGUMENT"}
+			}
+			r.Arguments[key] = b
 		} else {
 			r.Arguments[key] = argv[i]
 		}

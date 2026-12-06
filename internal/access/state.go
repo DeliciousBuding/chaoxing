@@ -24,6 +24,7 @@ const (
 	scopeAnswer     = "chaoxing.answer"
 	scopeWorkSubmit = "chaoxing.work.submit"
 	scopeUpload     = "chaoxing.upload"
+	scopeDownload   = "chaoxing.download"
 	scopeFace       = "chaoxing.face"
 	maxClients      = 128
 	maxTokens       = 4096
@@ -103,7 +104,7 @@ func normalizeScope(raw string) (string, bool) {
 
 func validScope(scope string) bool {
 	switch scope {
-	case scopeRead, scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeFace:
+	case scopeRead, scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeDownload, scopeFace:
 		return true
 	default:
 		return false

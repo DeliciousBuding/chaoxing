@@ -151,6 +151,11 @@ func operationExecutor(client *upstream.Client, stateDir string, answers *answer
 				return uploadPreparedFile(ctx, client, stateDir, args)
 			})
 		}
+		if name == "download_material" {
+			return operation.Execute(ctx, name, args, func(ctx context.Context, _ string, args map[string]any) (any, error) {
+				return downloadPreparedMaterial(ctx, client, stateDir, args)
+			})
+		}
 		return operation.Execute(ctx, name, args, client.Call)
 	}, nil
 }
@@ -179,6 +184,72 @@ func submitPreparedWork(ctx context.Context, client *upstream.Client, drafts *wo
 	}
 	result.Action = map[string]string{"save_work": "save", "submit_work": "submit"}[action]
 	return map[string]any{"result": result, "questions": questions, "answered": answered, "complete": true, "coverage": "upstream_work_submission", "fetched_at": result.FetchedAt}, nil
+}
+
+func downloadPreparedMaterial(ctx context.Context, client *upstream.Client, stateDir string, args map[string]any) (any, error) {
+	customFilename := strings.TrimSpace(stringArg(args, "filename"))
+	if customFilename != "" && (filepath.Base(customFilename) != customFilename || strings.Contains(customFilename, "/") || strings.Contains(customFilename, `\`)) {
+		return nil, &upstream.Fault{Code: "INVALID_ARGUMENT", Message: "download filename must not contain path separators"}
+	}
+	downloadDir := filepath.Join(stateDir, "downloads")
+	if err := os.MkdirAll(downloadDir, 0o700); err != nil {
+		return nil, &upstream.Fault{Code: "STATE_WRITE_FAILED", Message: "private downloads directory is unavailable"}
+	}
+	dirInfo, err := os.Lstat(downloadDir)
+	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, &upstream.Fault{Code: "STATE_WRITE_FAILED", Message: "private downloads directory is not a real directory"}
+	}
+	if runtime.GOOS != "windows" && dirInfo.Mode().Perm()&0o077 != 0 {
+		return nil, &upstream.Fault{Code: "STATE_WRITE_FAILED", Message: "private downloads directory must not be group/world-accessible"}
+	}
+	tmp, err := os.CreateTemp(downloadDir, ".dl-*")
+	if err != nil {
+		return nil, &upstream.Fault{Code: "STATE_WRITE_FAILED", Message: "failed to allocate temporary download file"}
+	}
+	tmpPath := tmp.Name()
+	keepTmp := false
+	defer func() {
+		if !keepTmp {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if runtime.GOOS != "windows" {
+		_ = tmp.Chmod(0o600)
+	}
+	res, err := client.StreamMaterial(ctx, upstream.DownloadMaterialRequest{
+		CourseID: stringArg(args, "course_id"),
+		ClassID:  stringArg(args, "class_id"),
+		CPI:      stringArg(args, "cpi"),
+		DataID:   stringArg(args, "data_id"),
+		Filename: customFilename,
+	}, nil, tmp)
+	if err != nil {
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, &upstream.Fault{Code: "STATE_WRITE_FAILED", Message: "failed to flush downloaded material"}
+	}
+	target := filepath.Join(downloadDir, filepath.Base(res.Filename))
+	if err := os.Rename(tmpPath, target); err != nil {
+		return nil, &upstream.Fault{Code: "STATE_WRITE_FAILED", Message: "failed to save downloaded material"}
+	}
+	keepTmp = true
+	return map[string]any{
+		"result": map[string]any{
+			"data_id":    res.DataID,
+			"filename":   filepath.Base(res.Filename),
+			"size_bytes": res.SizeBytes,
+		},
+		"complete":   true,
+		"coverage":   "single_material_download",
+		"fetched_at": res.FetchedAt,
+	}, nil
+}
+
+func stringArg(args map[string]any, key string) string {
+	s, _ := args[key].(string)
+	return s
 }
 
 func uploadPreparedFile(ctx context.Context, client *upstream.Client, stateDir string, args map[string]any) (any, error) {
@@ -825,6 +896,20 @@ func serve() error {
 				return nil, "", err
 			}
 			return client.CourseCover(ctx, courseID, classID)
+		},
+		MaterialDownload: func(ctx context.Context, account string, req upstream.DownloadMaterialRequest) (upstream.DownloadMaterialResult, error) {
+			client, err := upstreamClientForAccount(account)
+			if err != nil {
+				return upstream.DownloadMaterialResult{}, err
+			}
+			return client.DownloadMaterial(ctx, req)
+		},
+		ObjectDownload: func(ctx context.Context, account, objectID, filename string) (upstream.DownloadMaterialResult, error) {
+			client, err := upstreamClientForAccount(account)
+			if err != nil {
+				return upstream.DownloadMaterialResult{}, err
+			}
+			return client.DownloadObject(ctx, objectID, filename)
 		},
 		Location: locations,
 		Map:      mapConfig,

@@ -30,6 +30,7 @@ Agent 拿到的是完整课程控制面，不是通用 shell、任意 URL fetche
 | OAuth scope | 能力 |
 | --- | --- |
 | `chaoxing.read` | 课程、作业、考试、通知、课表、资料、章节、活动、题目读取 |
+| `chaoxing.download` | 将已校验课程资料流式保存到账号私有 `downloads` 目录（最大 50 MiB，禁止任意路径） |
 | `chaoxing.sign` | 普通、位置，以及带运营者签到码的密码/手势签到 |
 | `chaoxing.work` | 创建、修改、查看、删除和导出本地答题草稿 |
 | `chaoxing.answer` | 通过配置的 provider 生成作业答案，并参与课堂抢答 |
@@ -87,7 +88,7 @@ printf '%s\n' '{"tool":"get_connection_status","arguments":{}}' | chaoxing call
 | `configure` | 初始化加密凭据和独立的 owner 密码哈希 |
 | `version` | 输出构建版本 |
 
-当前提供 32 个已验证工具，包括有界学业总览、行动项、学业摘要、抢答、答案生成、全局作业题目桥接、课堂 H5 证据采集、作业保存/提交、上传和人脸签到。`chaoxing capabilities` 查看能力和未支持范围，`chaoxing schema assignments.list` 查看契约。
+当前提供 47 个已验证工具（contract v16），涵盖账号资料、全学期/今日课表与 `.ics` 导出、课程资料下钻/递归搜索/两阶段预检/内存直读（纯文本、代码、文本型 PDF、DOCX、PPTX、XLSX）/流式下载、作业结构化题目与附件直读、DDL 截止看板、全课任务点总览、个人云盘、面向 Agent/MCP 的统一事件流 `events.feed`（`get_agent_feed`）、受控白名单页面只读抓取 `pages.read`（`read_chaoxing_page`），以及完整的课堂签到、抢答、答题草稿与提交链路。所有 `chaoxing.read` 工具严格零落盘；超星 `kb` 课表与真实学校/签到课表保持解耦。`chaoxing capabilities` 查看能力和未支持范围，`chaoxing schema assignments.list` 查看契约。
 
 Web UI 现在支持多成员控制面：`owner` 由部署配置引导，`admin` 可管理 `operator/viewer` 和全部账号，`operator/viewer` 只能访问显式授权的学习通账号；`viewer` 不能读取捕获或签到地址/IP 审计。成员、角色、账号授权和登录/操作轨迹分别保存在 `control.db`，上游凭据、cookie、坐标和签到证据仍留在各租户的私有 `chaoxing.db`。密码、角色、状态或授权变化会让旧 Web UI 会话在下一个请求立即失效。详见[架构说明](docs/architecture.md)。
 

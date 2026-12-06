@@ -35,6 +35,7 @@ Agents do not receive a general shell, arbitrary URL fetcher, file browser or un
 | OAuth scope | Capability |
 | --- | --- |
 | `chaoxing.read` | Course, assignment, exam, notice, schedule, material, chapter, activity and work-question reads |
+| `chaoxing.download` | Stream verified course materials into the account's private `downloads` directory (max 50 MiB; no arbitrary paths) |
 | `chaoxing.sign` | Normal, location, and operator-coded password/gesture sign-in |
 | `chaoxing.work` | Create, update, list, delete and export local answer drafts |
 | `chaoxing.answer` | Generate work answers through configured providers and claim rapid-answer activities |
@@ -91,7 +92,7 @@ printf '%s\n' '{"tool":"get_connection_status","arguments":{}}' | chaoxing call
 | `configure` | Initialize sealed credentials and a separate owner password hash |
 | `version` | Print the build version |
 
-Use `chaoxing capabilities` for the verified 32-tool catalog and unsupported domains, and `chaoxing schema assignments.list` for the input/output contract. Authentication writes session state; read endpoints may use HTTP POST without mutating coursework.
+Use `chaoxing capabilities` for the verified 47-tool catalog (contract v16) and unsupported domains, and `chaoxing schema assignments.list` for the input/output contract. Read tools (`chaoxing.read`) never write to local disk—including `read_material`, `read_attachment` (in-memory text extraction for plain text, code, text-based PDF, DOCX, PPTX and XLSX), `plan_material_download`, `read_chaoxing_page` (allowlisted `*.chaoxing.com` / `*.cldisk.com` read-only fetch), and `get_agent_feed` (unified deduplicated event stream for MCP agents). Schedule reads (`get_schedule`, `get_today_schedule`, `export_schedule_ics`) reflect Chaoxing's `kb` curriculum and remain decoupled from official school/sign-in timetables. Authentication writes session state; read endpoints may use HTTP POST without mutating coursework.
 
 An optional activity watcher can poll selected classes during their course times, merge sign-in cards published in course-group messages, send operator alerts, automatically submit normal, location, and password/gesture sign-ins when the matching class has a preset sign code, and optionally claim rapid-answer activities once with `auto_answer`. Per-class preset coordinates, persistent device identity, interval jitter and one-attempt state are built in. If upstream returns a slider-captcha challenge and a solver is configured, `sign_activity` resolves it automatically with one bounded retry; without a solver the watcher alerts once and an agent can complete the manual flow. QR sign-in accepts an operator-scanned raw payload. Photo sign-in uses a path-bounded uploaded object ID; face sign-in uses the separately scoped enrolled face template.
 

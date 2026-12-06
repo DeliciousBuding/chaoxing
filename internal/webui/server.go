@@ -152,6 +152,8 @@ type Config struct {
 	Profile           ProfileSource
 	Avatar            AvatarSource
 	CourseCover       CourseCoverSource
+	MaterialDownload  MaterialDownloadSource
+	ObjectDownload    ObjectDownloadSource
 	Location          location.Service
 	Map               *location.MapConfig
 	Geocoder          location.Geocoder
@@ -394,6 +396,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/admin/audit", s.bounded(s.authenticated(s.adminAudit)))
 	s.registerLocationRoutes(mux)
 	s.registerScheduleRoutes(mux)
+	s.registerDownloadRoutes(mux)
 }
 
 func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request) {

@@ -54,6 +54,7 @@ type MaterialItem struct {
 	CreatedAt    string `json:"created_at,omitempty"`
 	IsFolder     bool   `json:"is_folder"`
 	FolderKind   string `json:"folder_kind,omitempty"`
+	FolderEnc    string `json:"folder_enc,omitempty"`
 	Downloadable bool   `json:"downloadable"`
 }
 
@@ -540,6 +541,12 @@ func (c *Client) detail(ctx context.Context, aid string) (any, error) {
 		out["summary"] = t[:16000]
 		out["summary_truncated"] = true
 	}
+	parsed := parseAssignmentDetail(doc, t)
+	out["detail_meta"] = parsed.Meta
+	out["questions"] = parsed.Questions
+	out["question_count"] = len(parsed.Questions)
+	out["attachments"] = parsed.Attachments
+	out["attachment_count"] = len(parsed.Attachments)
 	return out, nil
 }
 
@@ -708,11 +715,31 @@ func parseExams(b []byte) (any, error) {
 }
 
 func (c *Client) examList(ctx context.Context) (any, error) {
-	b, e := c.get(ctx, api+"/exam-ans/exam/test/examcode/examlist")
-	if e != nil {
-		return nil, e
+	const examCacheTTL = 2 * time.Minute
+	cacheHit := false
+	b := c.examsCache
+	if len(b) > 0 && time.Since(c.examsCacheAt) < examCacheTTL {
+		cacheHit = true
+	} else {
+		var e error
+		b, e = c.get(ctx, api+"/exam-ans/exam/test/examcode/examlist")
+		if e != nil {
+			return nil, e
+		}
+		c.examsCache = append([]byte(nil), b...)
+		c.examsCacheAt = time.Now()
 	}
-	return parseExams(b)
+	res, err := parseExams(b)
+	if err != nil {
+		if !cacheHit {
+			c.examsCache = nil
+		}
+		return nil, err
+	}
+	if m, ok := res.(map[string]any); ok {
+		m["cache_hit"] = cacheHit
+	}
+	return res, nil
 }
 
 type Notice struct {
@@ -860,15 +887,78 @@ func (c *Client) notices(ctx context.Context, a map[string]any) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	unreadOnly := boolArg(a, "unread_only")
+	keyword := strings.ToLower(strings.TrimSpace(str(a, "keyword")))
 	// Establish session with a read first; only POST the documented read endpoint.
 	if _, e := c.fetchCourses(ctx); e != nil {
 		return nil, e
 	}
-	b, e := c.authenticatedRead(ctx, "POST", "https://notice.chaoxing.com/pc/notice/getNoticeList", url.Values{"type": {"0"}, "notice_type": {"0"}, "lastValue": {cursor.Upstream}, "sort": {"0"}})
-	if e != nil {
-		return nil, e
+	const noticeCacheTTL = 2 * time.Minute
+	cacheHit := false
+	var b []byte
+	if cursor.Upstream == "" && len(c.noticesCache) > 0 && time.Since(c.noticesCacheAt) < noticeCacheTTL {
+		b = c.noticesCache
+		cacheHit = true
+	} else {
+		b, e = c.authenticatedRead(ctx, "POST", "https://notice.chaoxing.com/pc/notice/getNoticeList", url.Values{"type": {"0"}, "notice_type": {"0"}, "lastValue": {cursor.Upstream}, "sort": {"0"}})
+		if e != nil {
+			return nil, e
+		}
+		if cursor.Upstream == "" {
+			c.noticesCache = append([]byte(nil), b...)
+			c.noticesCacheAt = time.Now()
+		}
 	}
-	return parseNotices(b, cursor, limit, boolArg(a, "include_raw"))
+	includeRaw := boolArg(a, "include_raw")
+	res, e := parseNotices(b, cursor, limit, includeRaw || unreadOnly)
+	if e != nil || (!unreadOnly && keyword == "") {
+		if e == nil && res != nil {
+			res["cache_hit"] = cacheHit
+		}
+		return res, e
+	}
+	items, _ := res["items"].([]Notice)
+	filtered := make([]Notice, 0, len(items))
+	for _, it := range items {
+		if unreadOnly && !noticeIsUnread(it.RawReadState) {
+			continue
+		}
+		if keyword != "" {
+			if !strings.Contains(strings.ToLower(it.Title), keyword) && !strings.Contains(strings.ToLower(it.Content), keyword) {
+				continue
+			}
+		}
+		if !includeRaw {
+			it.Raw = nil
+			it.RawSource = nil
+		}
+		filtered = append(filtered, it)
+	}
+	res["items"] = filtered
+	res["returned"] = len(filtered)
+	if !includeRaw {
+		delete(res, "data")
+	}
+	res["cache_hit"] = cacheHit
+	return res, nil
+}
+
+func noticeIsUnread(v any) bool {
+	if v == nil {
+		return false
+	}
+	switch x := v.(type) {
+	case bool:
+		return !x
+	case float64:
+		return x == 0
+	case json.Number:
+		return x.String() == "0"
+	case string:
+		s := strings.ToLower(strings.TrimSpace(x))
+		return s == "0" || s == "false" || s == "未读"
+	}
+	return false
 }
 
 // Overview is deliberately assignment-only until other sources have verified
@@ -1127,6 +1217,25 @@ func (c *Client) studyDigest(ctx context.Context, a map[string]any) (any, error)
 }
 
 func (c *Client) schedule(ctx context.Context, a map[string]any) (any, error) {
+	if boolArg(a, "all_weeks") {
+		sched, cacheHit, err := c.fetchSemesterSchedule(ctx, boolArg(a, "refresh"))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"school_year":        sched.SchoolYear,
+			"semester":           sched.Semester,
+			"max_week":           sched.MaxWeek,
+			"first_week_date_ms": sched.FirstWeekDateMs,
+			"current_week":       sched.CurrentWeek,
+			"lesson_times":       sched.LessonTimes,
+			"lessons":            sched.Lessons,
+			"cache_hit":          cacheHit,
+			"complete":           true,
+			"coverage":           "full_semester_schedule",
+			"fetched_at":         sched.FetchedAt,
+		}, nil
+	}
 	if _, e := c.fetchCourses(ctx); e != nil {
 		return nil, e
 	}
@@ -1134,7 +1243,7 @@ func (c *Client) schedule(ctx context.Context, a map[string]any) (any, error) {
 	if week < 1 || week > 30 {
 		return nil, fault("INVALID_ARGUMENT", "week must be 1..30")
 	}
-	b, e := c.authenticatedRead(ctx, "POST", "https://kb.chaoxing.com/pc/curriculum/getMyLessons", url.Values{"week": {strconv.Itoa(week)}})
+	b, e := c.authenticatedRead(ctx, "POST", scheduleLessonsURL, url.Values{"week": {strconv.Itoa(week)}})
 	if e != nil {
 		return nil, e
 	}
@@ -1142,7 +1251,16 @@ func (c *Client) schedule(ctx context.Context, a map[string]any) (any, error) {
 	if json.Unmarshal(b, &v) != nil || v["result"] != float64(1) {
 		return nil, fault("UPSTREAM_SCHEMA", "schedule response not JSON")
 	}
-	return map[string]any{"data": v, "week": week, "fetched_at": time.Now().UTC()}, nil
+	out := map[string]any{"data": v, "week": week, "fetched_at": time.Now().UTC()}
+	if meta, _, err := parseSchedulePage(b); err == nil {
+		if cw := computeCurrentWeek(meta.FirstWeekDateMs, time.Now()); cw > 0 {
+			out["current_week"] = cw
+		}
+		if len(meta.LessonTimes) > 0 {
+			out["lesson_times"] = meta.LessonTimes
+		}
+	}
+	return out, nil
 }
 
 var materialSizePattern = regexp.MustCompile(`(?i)\b\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB)\b`)
@@ -1212,38 +1330,34 @@ func parseMaterialRows(doc *html.Node) []MaterialItem {
 }
 
 func (c *Client) materials(ctx context.Context, a map[string]any) (any, error) {
-	cid, cl, cpi := str(a, "course_id"), str(a, "class_id"), str(a, "cpi")
-	courses, e := c.fetchCourses(ctx)
-	if e != nil {
-		return nil, e
+	folderDataID := strings.TrimSpace(str(a, "folder_data_id"))
+	folderEnc := strings.TrimSpace(str(a, "folder_enc"))
+	if folderDataID != "" && !digitsOnlyPattern.MatchString(folderDataID) {
+		return nil, fault("INVALID_ARGUMENT", "folder_data_id must contain digits only")
 	}
-	matched := false
-	for _, co := range courses {
-		if co.ID == cid && co.ClassID == cl && co.CPI == cpi {
-			matched = true
-		}
-	}
-	if !matched {
-		return nil, fault("INVALID_ARGUMENT", "course triple must match list_courses")
+	if folderEnc != "" && !materialEncPattern.MatchString(folderEnc) {
+		return nil, fault("INVALID_ARGUMENT", "folder_enc format is invalid")
 	}
 	if str(a, "folder_id") != "" {
-		return nil, fault("UNSUPPORTED", "folder traversal is not implemented")
+		return nil, fault("UNSUPPORTED", "use folder_data_id and folder_enc from list_materials")
 	}
-	q := url.Values{"courseid": {cid}, "clazzid": {cl}, "cpi": {cpi}, "ut": {"s"}}
-	b, e := c.get(ctx, "https://mooc2-ans.chaoxing.com/mooc2-ans/coursedata/stu-datalist?"+q.Encode())
+	co, e := c.resolveCourseTriple(ctx, a)
 	if e != nil {
 		return nil, e
 	}
-	doc, e := html.Parse(bytes.NewReader(b))
+	rows, pageText, e := c.fetchMaterialFolder(ctx, co.ID, co.ClassID, co.CPI, folderDataID, folderEnc)
 	if e != nil {
 		return nil, e
 	}
-	rows := parseMaterialRows(doc)
 	items := make([]any, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, row)
 	}
-	return map[string]any{"items": items, "count": len(items), "text": text(doc), "complete": false, "fetched_at": time.Now().UTC()}, nil
+	out := map[string]any{"course_id": co.ID, "class_id": co.ClassID, "cpi": co.CPI, "course": co.Name, "items": items, "count": len(items), "text": pageText, "complete": false, "fetched_at": time.Now().UTC()}
+	if folderDataID != "" {
+		out["folder_data_id"] = folderDataID
+	}
+	return out, nil
 }
 func (c *Client) ForceLogin(ctx context.Context) error {
 	if err := c.lock(ctx); err != nil {

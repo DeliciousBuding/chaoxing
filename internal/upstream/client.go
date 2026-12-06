@@ -178,6 +178,12 @@ type Client struct {
 	loginFailedAt       time.Time
 	courses             []Course
 	coursesAt           time.Time
+	semesterSchedule    *SemesterSchedule
+	semesterScheduleAt  time.Time
+	examsCache          []byte
+	examsCacheAt        time.Time
+	noticesCache        []byte
+	noticesCacheAt      time.Time
 	assignments         []Assignment
 	assignmentsAt       time.Time
 	classActivities     map[string]cachedClassActivities
@@ -604,6 +610,8 @@ func (c *Client) Call(ctx context.Context, name string, args map[string]any) (an
 		return map[string]any{"authenticated": true, "last_login": last, "fetched_at": time.Now().UTC(), "automatic_login": true}, nil
 	}
 	switch name {
+	case "get_profile":
+		return c.profile(ctx)
 	case "list_courses":
 		cached := c.courses != nil && time.Since(c.coursesAt) < 2*time.Minute
 		courses, e := c.fetchCourses(ctx)
@@ -615,6 +623,8 @@ func (c *Client) Call(ctx context.Context, name string, args map[string]any) (an
 		return c.listAssignments(ctx, args)
 	case "get_assignment":
 		return c.detail(ctx, str(args, "id"))
+	case "get_homework_deadlines":
+		return c.homeworkDeadlines(ctx, args)
 	case "get_assignment_questions":
 		return c.AssignmentQuestions(ctx, args)
 	case "list_exams":
@@ -627,12 +637,32 @@ func (c *Client) Call(ctx context.Context, name string, args map[string]any) (an
 		return c.actionItems(ctx, args)
 	case "get_study_digest":
 		return c.studyDigest(ctx, args)
+	case "get_agent_feed":
+		return c.agentFeed(ctx, args)
 	case "list_chapters":
 		return c.chapters(ctx, args)
+	case "get_progress_overview":
+		return c.progressOverview(ctx, args)
 	case "get_schedule":
 		return c.schedule(ctx, args)
+	case "get_today_schedule":
+		return c.scheduleToday(ctx, args)
+	case "export_schedule_ics":
+		return c.exportScheduleICS(ctx, args)
 	case "list_materials":
 		return c.materials(ctx, args)
+	case "find_materials":
+		return c.findMaterials(ctx, args)
+	case "plan_material_download":
+		return c.planMaterialDownload(ctx, args)
+	case "read_material":
+		return c.readMaterial(ctx, args)
+	case "read_attachment":
+		return c.readAttachment(ctx, args)
+	case "read_chaoxing_page":
+		return c.readChaoxingPage(ctx, args)
+	case "list_pan_files":
+		return c.listPanFiles(ctx, args)
 	case "list_activities":
 		return c.activities(ctx, args)
 	case "get_sign_status":

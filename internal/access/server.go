@@ -243,11 +243,11 @@ func oauthError(w http.ResponseWriter, status int, code string) {
 	writeJSON(w, status, map[string]string{"error": code})
 }
 func (s *Server) resourceMetadata(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, 200, map[string]any{"resource": s.cfg.Issuer + "/mcp", "authorization_servers": []string{s.cfg.Issuer}, "scopes_supported": []string{scopeRead, scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeFace}, "bearer_methods_supported": []string{"header"}})
+	writeJSON(w, 200, map[string]any{"resource": s.cfg.Issuer + "/mcp", "authorization_servers": []string{s.cfg.Issuer}, "scopes_supported": []string{scopeRead, scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeDownload, scopeFace}, "bearer_methods_supported": []string{"header"}})
 }
 func (s *Server) serverMetadata(w http.ResponseWriter, _ *http.Request) {
 	i := s.cfg.Issuer
-	writeJSON(w, 200, map[string]any{"issuer": i, "authorization_endpoint": i + "/oauth/authorize", "token_endpoint": i + "/oauth/token", "registration_endpoint": i + "/oauth/register", "revocation_endpoint": i + "/oauth/revoke", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{scopeRead, scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeFace}, "client_id_metadata_document_supported": s.cfg.EnableCIMD, "authorization_response_iss_parameter_supported": true})
+	writeJSON(w, 200, map[string]any{"issuer": i, "authorization_endpoint": i + "/oauth/authorize", "token_endpoint": i + "/oauth/token", "registration_endpoint": i + "/oauth/register", "revocation_endpoint": i + "/oauth/revoke", "response_types_supported": []string{"code"}, "grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"}, "token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{scopeRead, scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeDownload, scopeFace}, "client_id_metadata_document_supported": s.cfg.EnableCIMD, "authorization_response_iss_parameter_supported": true})
 }
 func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
@@ -477,7 +477,7 @@ var pageTemplate = template.Must(template.New("owner").Parse(`<!doctype html><ht
 func highRiskScope(scope string) bool {
 	for _, item := range strings.Fields(scope) {
 		switch item {
-		case scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeFace:
+		case scopeSign, scopeWork, scopeAnswer, scopeWorkSubmit, scopeUpload, scopeDownload, scopeFace:
 			return true
 		}
 	}
