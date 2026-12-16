@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -72,7 +73,8 @@ func (c *Client) faceCheck(ctx context.Context, activity Activity, faceObjectID 
 		"DB_STRATEGY": {"PRIMARY_KEY"}, "STRATEGY_PARA": {"activeId"},
 		"activeId": {activity.ID}, "faceResult": {string(faceResult)},
 	}
-	b, err := c.get(ctx, faceCheckAPI+"?"+q.Encode())
+	headers := http.Header{"Referer": {originPreSignURL(activity, identity.signUID())}}
+	b, _, err := c.rawLimitWith(ctx, http.MethodGet, faceCheckAPI+"?"+q.Encode(), nil, "", headers, maxRawResponseBytes)
 	if err != nil {
 		return "", "", err
 	}
@@ -81,7 +83,13 @@ func (c *Client) faceCheck(ctx context.Context, activity Activity, faceObjectID 
 		Enc    string  `json:"enc"`
 		Code   string  `json:"code"`
 	}
-	if json.Unmarshal(b, &payload) != nil || (payload.Status.ok && payload.Status.value != 1) || payload.Enc == "" {
+	if json.Unmarshal(b, &payload) != nil {
+		return "", "", fault("UPSTREAM_SCHEMA", "face liveness response not recognized")
+	}
+	if payload.Code == "CFR002" {
+		return "", "", fault("FACE_CHECK_REJECTED", "face environment verification failed")
+	}
+	if !payload.Status.ok || payload.Status.value != 1 || strings.TrimSpace(payload.Enc) == "" {
 		return "", "", fault("FACE_CHECK_REJECTED", "face liveness check was not accepted")
 	}
 	return payload.Enc, payload.Code, nil

@@ -34,10 +34,6 @@ func TestSignIgnoresListHintAndRequiresAttendanceProof(t *testing.T) {
 					return response(r, `{"result":1,"data":{"otherId":0,"ifphoto":0}}`), nil
 				case "/newsign/preSign":
 					return response(r, fmt.Sprintf(`<script>var state={"primaryAttend":{"status":%d}}</script>`, tc.preStatus)), nil
-				case "/pptSign/analysis":
-					return response(r, `code='+'a1b2c3'`), nil
-				case "/pptSign/analysis2":
-					return response(r, ``), nil
 				case "/pptSign/stuSignajax":
 					submissions++
 					return response(r, "success"), nil
@@ -157,10 +153,6 @@ func TestGroupDiscoveredSignUsesOnlyFreshMatchingOwnedCard(t *testing.T) {
 					return response(r, `{"result":1,"data":{"otherId":0,"ifphoto":0}}`), nil
 				case "/newsign/preSign":
 					return response(r, `<script>var x={"primaryAttend":{"status":0}}</script>`), nil
-				case "/pptSign/analysis":
-					return response(r, `code='+'a1b2c3'`), nil
-				case "/pptSign/analysis2":
-					return response(r, ""), nil
 				case "/pptSign/stuSignajax":
 					submissions++
 					return response(r, "success"), nil

@@ -26,10 +26,11 @@ func signPosition(activity Activity, info activeInfo, req SignRequest, tight boo
 		return locationResultPayload{}, fault("UNSUPPORTED", "location input is unavailable")
 	}
 	lat, lng = jitterLocation(lat, lng, tight)
+	lat, lng = roundCoordinate(lat, 6), roundCoordinate(lng, 6)
 	p := locationResultPayload{Result: 1, Latitude: lat, Longitude: lng, Address: firstNonBlank(req.Address, activity.Course, "课堂位置")}
 	if trace != nil {
 		trace.Address = p.Address
-		a, b := roundCoordinate(lat, 6), roundCoordinate(lng, 6)
+		a, b := lat, lng
 		trace.Latitude, trace.Longitude = &a, &b
 	}
 	return p, nil
@@ -37,10 +38,9 @@ func signPosition(activity Activity, info activeInfo, req SignRequest, tight boo
 
 func positionJSON(p *locationResultPayload, mock bool) string {
 	value := *p
-	value.Latitude, value.Longitude = roundCoordinate(value.Latitude, 6), roundCoordinate(value.Longitude, 6)
-	value.MockData = ""
+	value.MockData = nil
 	if mock {
-		value.MockData = `{"strategy":0,"probability":-1}`
+		value.MockData = &locationMockData{Strategy: 0, Probability: -1}
 	}
 	b, _ := json.Marshal(value)
 	return string(b)

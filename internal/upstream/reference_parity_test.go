@@ -83,17 +83,13 @@ func TestReferenceOptionalLocationAndPersonIdentity(t *testing.T) {
 						t.Fatal("preSign did not use person identity")
 					}
 					return response(r, `<html>ready</html>`), nil
-				case "/pptSign/analysis":
-					return response(r, `code='+'a1b2c3'`), nil
-				case "/pptSign/analysis2":
-					return response(r, ``), nil
 				case "/widget/sign/pcStuSignController/checkSignCode":
 					return response(r, `{"result":1}`), nil
 				case "/newsign/signDetail":
 					return response(r, `{"isOver":0,"signCode":"synthetic-code"}`), nil
 				case "/pptSign/stuSignajax":
 					submitted++
-					q := r.URL.Query()
+					_, q := signedForm(t, r)
 					if q.Get("uid") != "222" {
 						t.Fatal("submission did not use person identity")
 					}
@@ -107,14 +103,14 @@ func TestReferenceOptionalLocationAndPersonIdentity(t *testing.T) {
 					if err := json.Unmarshal([]byte(q.Get("locationResult")), &result); err != nil {
 						t.Fatal(err)
 					}
-					if result.MockData == "" || result.Address != "Synthetic room" {
+					if result.MockData == nil || result.MockData.Strategy != 0 || result.MockData.Probability != -1 || result.Address != "Synthetic room" {
 						t.Fatal("missing location result")
 					}
 					if other != 4 {
 						if err := json.Unmarshal([]byte(q.Get("location")), &position); err != nil {
 							t.Fatal(err)
 						}
-						if position.Latitude != result.Latitude || position.Longitude != result.Longitude || position.MockData != "" {
+						if position.Latitude != result.Latitude || position.Longitude != result.Longitude || position.MockData != nil {
 							t.Fatal("location representations disagree")
 						}
 					}
@@ -219,23 +215,22 @@ func TestExplicitFaceKeepsBaseVariantAndWireParameters(t *testing.T) {
 					return response(r, fmt.Sprintf(`{"result":1,"data":{"otherId":%d,"ifphoto":0,"openCheckFaceFlag":1,"locationLatitude":31,"locationLongitude":121}}`, other)), nil
 				case "/newsign/preSign":
 					return response(r, `<html>ready</html>`), nil
-				case "/pptSign/analysis":
-					return response(r, `code='+'a1b2c3'`), nil
-				case "/pptSign/analysis2":
-					return response(r, ``), nil
 				case "/pptSign/check-face-result":
 					var fields map[string]any
 					if json.Unmarshal([]byte(r.URL.Query().Get("faceResult")), &fields) != nil || fields["collectStatus"] != float64(1) {
 						t.Fatal("face protocol flags are not numeric")
 					}
-					return response(r, `{"enc":"synthetic-enc"}`), nil
+					if r.Header.Get("Referer") == "" || !strings.HasPrefix(r.Header.Get("Referer"), "https://mobilelearn.chaoxing.com/newsign/preSign?") {
+						t.Fatal("face check missing origin preSign referer")
+					}
+					return response(r, `{"status":1,"enc":"synthetic-enc","code":"synthetic-code"}`), nil
 				case "/pptSign/stuSignajax":
-					q := r.URL.Query()
-					if q.Get("ifCFP") != "0" || q.Get("currentFaceId") != "synthetic-object" || q.Get("faceEnc") != "synthetic-enc" || q.Get("faceCode") != "" {
+					_, q := signedForm(t, r)
+					if q.Get("ifCFP") != "0" || q.Get("currentFaceId") != "synthetic-object" || q.Get("faceEnc") != "synthetic-enc" || q.Get("faceCode") != "synthetic-code" || q.Get("faceFailConfirmed") != "0" {
 						t.Fatal("face parameters were omitted or fabricated")
 					}
-					if _, ok := q["faceEncAid"]; !ok {
-						t.Fatal("faceEncAid absent")
+					if _, ok := q["faceEncAid"]; ok {
+						t.Fatal("deprecated faceEncAid sent")
 					}
 					if other == 4 && (q.Get("locationResult") == "" || q.Get("vpProbability") != "-1") {
 						t.Fatal("face variant lost location payload")

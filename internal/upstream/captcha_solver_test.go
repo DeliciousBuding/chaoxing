@@ -48,19 +48,16 @@ func TestSignActivitySolvesDynamicallyRequestedSliderCaptcha(t *testing.T) {
 			return response(r, `{"status":true,"msg":{"name":"Synthetic User","uid":"10001","puid":"10001","fid":"20002"}}`), nil
 		case "/newsign/preSign":
 			return response(r, `<html>ready</html>`), nil
-		case "/pptSign/analysis":
-			return response(r, `code='+'a1b2c3'`), nil
-		case "/pptSign/analysis2":
-			return response(r, ``), nil
 		case "/widget/sign/pcStuSignController/checkSignCode":
 			return response(r, `{"result":1}`), nil
 		case "/pptSign/stuSignajax":
 			signCalls++
+			raw, q := signedForm(t, r)
 			if signCalls == 1 {
 				return response(r, "validate_enc2-token"), nil
 			}
-			if r.URL.Query().Get("enc2") != "enc2-token" || r.URL.Query().Get("validate") != "validated-token" {
-				t.Fatal(r.URL.RawQuery)
+			if q.Get("enc2") != "enc2-token" || q.Get("validate") != "validated-token" {
+				t.Fatal(raw)
 			}
 			return response(r, "success"), nil
 		case "/v2/apis/sign/getAttendInfo":

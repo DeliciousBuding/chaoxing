@@ -185,11 +185,15 @@ func (c *Client) solveSignCaptcha(ctx context.Context, req SignRequest) error {
 	if !ok || challenge.ShadeImage == "" {
 		return fault("CAPTCHA_SOLVER_FAILED", "captcha image is unavailable")
 	}
-	background, err := c.captchaGet(ctx, challenge.ShadeImage, preSignReferer(challenge, ""))
+	uid := ""
+	if c.identity != nil {
+		uid = c.identity.signUID()
+	}
+	background, err := c.captchaGet(ctx, challenge.ShadeImage, preSignReferer(challenge, uid))
 	if err != nil || len(background) == 0 {
 		return fault("CAPTCHA_SOLVER_FAILED", "captcha background could not be downloaded")
 	}
-	cutout, err := c.captchaGet(ctx, challenge.CutoutImage, preSignReferer(challenge, ""))
+	cutout, err := c.captchaGet(ctx, challenge.CutoutImage, preSignReferer(challenge, uid))
 	if err != nil || len(cutout) == 0 {
 		return fault("CAPTCHA_SOLVER_FAILED", "captcha cutout could not be downloaded")
 	}
@@ -261,13 +265,9 @@ func captchaEnvelope(challenge signCaptchaChallenge) map[string]any {
 
 func preSignReferer(challenge signCaptchaChallenge, uid string) string {
 	if uid == "" {
-		return "https://mobilelearn.chaoxing.com/newsign/preSign"
+		return preSignAPI
 	}
-	return preSignAPI + "?" + orderedQuery(
-		"courseId", challenge.CourseID, "classId", challenge.ClassID,
-		"activePrimaryId", challenge.ActivityID, "general", "1", "sys", "1",
-		"ls", "1", "appType", "15", "uid", uid, "isTeacherViewOpen", "0",
-	)
+	return preSignAPI + "?" + preSignQuery(challenge.CourseID, challenge.ClassID, challenge.ActivityID, uid)
 }
 
 func decodeJSONP(body []byte, v any) error {

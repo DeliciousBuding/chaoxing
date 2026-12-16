@@ -45,25 +45,24 @@ func photoFaceClient(t *testing.T, otherID, faceFlag int) *Client {
 			return response(r, `{"result":1,"data":{"otherId":`+itoa(otherID)+`,"ifphoto":1,"ifopenAddress":1,"ifNeedVCode":0,"openCheckFaceFlag":`+itoa(faceFlag)+`,"locationLatitude":31,"locationLongitude":121,"locationRange":500}}`), nil
 		case "/newsign/preSign":
 			return response(r, `<html>ready</html>`), nil
-		case "/pptSign/analysis":
-			return response(r, `code='+'a1b2c3'`), nil
-		case "/pptSign/analysis2":
-			return response(r, ``), nil
 		case "/pptSign/check-face-result":
 			if r.URL.Query().Get("DB_STRATEGY") != "PRIMARY_KEY" || r.URL.Query().Get("faceResult") == "" {
 				t.Fatal(r.URL.RawQuery)
 			}
 			return response(r, `{"status":1,"enc":"face-enc","code":"face-code"}`), nil
 		case "/pptSign/stuSignajax":
-			q := r.URL.Query()
+			raw, q := signedForm(t, r)
 			if q.Get("deviceCode") != c.device.DeviceCode {
 				t.Fatal("device code missing")
 			}
-			if q.Get("faceEnc") != "" && (q.Get("faceEnc") != "face-enc" || q.Get("currentFaceId") != "face-object" || q.Get("ifCFP") != "0" || q.Get("faceCode") != "") {
-				t.Fatal(r.URL.RawQuery)
+			if q.Get("faceEnc") != "" && (q.Get("faceEnc") != "face-enc" || q.Get("currentFaceId") != "face-object" || q.Get("ifCFP") != "0" || q.Get("faceCode") != "face-code" || q.Get("faceFailConfirmed") != "0") {
+				t.Fatal(raw)
+			}
+			if _, ok := q["validate"]; !ok {
+				t.Fatal("validate parameter absent")
 			}
 			if q.Get("objectId") != "" && q.Get("objectId") != "photo-object" {
-				t.Fatal(r.URL.RawQuery)
+				t.Fatal(raw)
 			}
 			return response(r, "success"), nil
 		case "/v2/apis/sign/getAttendInfo":

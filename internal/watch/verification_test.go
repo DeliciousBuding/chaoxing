@@ -53,9 +53,6 @@ func TestAcceptedSignSurvivesRestartFeedDisappearanceAndPushFailure(t *testing.T
 				t.Fatal("verification reentered submission preflight")
 			}
 			body = `<script>var state={"primaryAttend":{"status":0}}</script>`
-		case "/pptSign/analysis":
-			body = `code='+'a1b2c3'`
-		case "/pptSign/analysis2":
 		case "/pptSign/stuSignajax":
 			submissions++
 			if submissions > 1 {

@@ -22,7 +22,7 @@ func TestNormalSignUsesReferenceProtocolAndDeviceIdentity(t *testing.T) {
 	var c *Client
 	c = academicClient(t, []Course{{ID: "course-1", ClassID: "class-1", Name: "Synthetic"}}, roundtrip(func(r *http.Request) (*http.Response, error) {
 		ua := r.Header.Get("User-Agent")
-		if !strings.Contains(ua, "ChaoXingStudy_3_7.0.4_android_phone_10995_") || !strings.Contains(ua, "(schild:") {
+		if !strings.Contains(ua, "ChaoXingStudy_3_6.7.5_android_phone_10941_") || !strings.Contains(ua, "(schild:") {
 			t.Fatalf("user agent mismatch: %q", r.Header.Get("User-Agent"))
 		}
 		switch r.URL.Path {
@@ -46,22 +46,13 @@ func TestNormalSignUsesReferenceProtocolAndDeviceIdentity(t *testing.T) {
 				t.Fatal(r.URL.RawQuery)
 			}
 			return response(r, `<html>ready</html>`), nil
-		case "/pptSign/analysis":
-			if r.URL.RawQuery != "vs=1&DB_STRATEGY=RANDOM&aid=9001" {
-				t.Fatal(r.URL.RawQuery)
-			}
-			return response(r, `code='+'a1b2c3'`), nil
-		case "/pptSign/analysis2":
-			if r.URL.RawQuery != "DB_STRATEGY=RANDOM&code=a1b2c3" {
-				t.Fatal(r.URL.RawQuery)
-			}
-			return response(r, ``), nil
 		case "/pptSign/stuSignajax":
-			wantPrefix := "activeId=9001&courseId=course-1&uid=10001&clientip=&useragent=&latitude=-1&longitude=-1&appType=15&fid=20002&name=Synthetic+User&deviceCode="
-			if !strings.HasPrefix(r.URL.RawQuery, wantPrefix) {
-				t.Fatal(r.URL.RawQuery)
+			raw, q := signedForm(t, r)
+			wantPrefix := "activeId=9001&courseId=course-1&uid=10001&clientip=&useragent=&latitude=-1&longitude=-1&appType=15&fid=20002&name=Synthetic+User&validate=&deviceCode="
+			if !strings.HasPrefix(raw, wantPrefix) {
+				t.Fatal(raw)
 			}
-			if r.URL.Query().Get("deviceCode") != c.device.DeviceCode {
+			if q.Get("deviceCode") != c.device.DeviceCode {
 				t.Fatal("device code missing")
 			}
 			return response(r, "success"), nil
@@ -96,13 +87,9 @@ func TestLocationSignUsesPresetJitterAndSingleTightRetry(t *testing.T) {
 			return response(r, `{"status":true,"msg":{"name":"Synthetic User","uid":"10001","puid":"10001","fid":"20002"}}`), nil
 		case "/newsign/preSign":
 			return response(r, `<html>ready</html>`), nil
-		case "/pptSign/analysis":
-			return response(r, `code='+'a1b2c3'`), nil
-		case "/pptSign/analysis2":
-			return response(r, ``), nil
 		case "/pptSign/stuSignajax":
 			signCalls++
-			q := r.URL.Query()
+			raw, q := signedForm(t, r)
 			lat, lng := parseFloat(t, q.Get("latitude")), parseFloat(t, q.Get("longitude"))
 			bound := 0.00006
 			if signCalls == 2 {
@@ -111,12 +98,21 @@ func TestLocationSignUsesPresetJitterAndSingleTightRetry(t *testing.T) {
 			if lat < 31-bound || lat > 31+bound || lng < 121-bound || lng > 121+bound {
 				t.Fatalf("jitter outside reference bounds: %v %v", lat, lng)
 			}
-			if !strings.HasPrefix(r.URL.RawQuery, "name=Synthetic+User&address=Synthetic+room&activeId=9001&courseId=course-1&uid=10001&clientip=&latitude=") {
-				t.Fatal(r.URL.RawQuery)
+			if !strings.HasPrefix(raw, "name=Synthetic+User&address=Synthetic+room&activeId=9001&courseId=course-1&uid=10001&clientip=&latitude=") {
+				t.Fatal(raw)
+			}
+			if _, ok := q["validate"]; !ok || q.Get("validate") != "" {
+				t.Fatal("missing empty validate parameter")
 			}
 			var location locationResultPayload
 			if err := json.Unmarshal([]byte(q.Get("locationResult")), &location); err != nil || location.Result != 1 || location.Address != "Synthetic room" {
 				t.Fatalf("locationResult=%q err=%v", q.Get("locationResult"), err)
+			}
+			if location.MockData == nil || location.MockData.Strategy != 0 || location.MockData.Probability != -1 {
+				t.Fatal("mockData is not a nested object")
+			}
+			if lat != location.Latitude || lng != location.Longitude {
+				t.Fatalf("query coordinates %v,%v disagree with locationResult %v,%v", lat, lng, location.Latitude, location.Longitude)
 			}
 			for _, value := range []float64{location.Latitude, location.Longitude} {
 				decimal := strings.Split(strconv.FormatFloat(value, 'f', -1, 64), ".")
@@ -124,10 +120,10 @@ func TestLocationSignUsesPresetJitterAndSingleTightRetry(t *testing.T) {
 					t.Fatalf("locationResult coordinate exceeds reference precision: %v", value)
 				}
 			}
-			if r.URL.Query().Get("deviceCode") != c.device.DeviceCode {
+			if q.Get("deviceCode") != c.device.DeviceCode {
 				t.Fatal("device code missing")
 			}
-			if len(r.URL.Query()["deviceCode"]) == 0 {
+			if len(q["deviceCode"]) == 0 {
 				t.Fatal("no device code")
 			}
 			if signCalls == 1 {
@@ -169,19 +165,19 @@ func TestPasswordSignChecksCodeAndUsesReferenceQuery(t *testing.T) {
 			return response(r, `{"status":true,"msg":{"name":"Synthetic User","uid":"10001","puid":"10001","fid":"20002"}}`), nil
 		case "/newsign/preSign":
 			return response(r, `<html>ready</html>`), nil
-		case "/pptSign/analysis":
-			return response(r, `code='+'a1b2c3'`), nil
-		case "/pptSign/analysis2":
-			return response(r, ``), nil
 		case "/widget/sign/pcStuSignController/checkSignCode":
 			if r.URL.RawQuery != "activeId=9001&signCode=1234" {
 				t.Fatal(r.URL.RawQuery)
 			}
 			return response(r, `{"result":1}`), nil
 		case "/pptSign/stuSignajax":
+			raw, q := signedForm(t, r)
 			want := "activeId=9001&courseId=course-1&uid=10001&clientip=&latitude=-1&longitude=-1&appType=15&fid=20002&name=Synthetic+User&signCode=1234&deviceCode="
-			if !strings.HasPrefix(r.URL.RawQuery, want) {
-				t.Fatal(r.URL.RawQuery)
+			if !strings.HasPrefix(raw, want) || !strings.HasSuffix(raw, "&validate=") {
+				t.Fatal(raw)
+			}
+			if q.Get("validate") != "" {
+				t.Fatal("unexpected validate value")
 			}
 			return response(r, "success"), nil
 		case "/v2/apis/sign/getAttendInfo":

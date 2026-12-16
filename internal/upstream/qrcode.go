@@ -22,21 +22,39 @@ func parseQRCode(rawValue string) (qrCodePayload, error) {
 		return qrCodePayload{}, fault("INVALID_ARGUMENT", "qr_payload is empty")
 	}
 	if strings.HasPrefix(rawValue, "SIGNIN:") {
-		content := strings.SplitN(strings.TrimPrefix(rawValue, "SIGNIN:"), "-", 2)[0]
-		enc := queryFragmentValue(content, "enc")
-		if enc == "" {
-			return qrCodePayload{}, fault("INVALID_ARGUMENT", "qr_payload has no enc parameter")
+		content := strings.TrimPrefix(rawValue, "SIGNIN:")
+		if index := strings.Index(content, "-"); index >= 0 {
+			content = content[:index]
 		}
-		signDetail := strings.Split(content, "&enc=")[0]
-		aid, err := qrActivityID(firstQueryValue(signDetail))
+		parameters := map[string]string{}
+		for _, part := range strings.Split(content, "&") {
+			name, value := part, ""
+			if index := strings.Index(part, "="); index >= 0 {
+				name, value = part[:index], part[index+1:]
+			}
+			name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+			if name == "" || value == "" {
+				continue
+			}
+			parameters[strings.ToLower(name)] = value
+		}
+		enc := parameters["enc"]
+		code := parameters["code"]
+		if code == "" {
+			code = parameters["c"]
+		}
+		if enc == "" && code == "" {
+			return qrCodePayload{}, fault("INVALID_ARGUMENT", "qr_payload has no enc or code parameter")
+		}
+		aidRaw := parameters["aid"]
+		if aidRaw == "" {
+			aidRaw = parameters["id"]
+		}
+		aid, err := qrActivityID(aidRaw)
 		if err != nil {
 			return qrCodePayload{}, err
 		}
-		return qrCodePayload{
-			AID:  aid,
-			Code: lastQueryValue(signDetail),
-			Enc:  enc,
-		}, nil
+		return qrCodePayload{AID: aid, Code: code, Enc: enc}, nil
 	}
 	parsed, err := url.Parse(rawValue)
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
@@ -91,26 +109,4 @@ func (c *Client) verifyQRCode(ctx context.Context, activityID string, payload qr
 		return fault("SIGN_QR_EXPIRED", "QR code is expired")
 	}
 	return nil
-}
-
-func queryFragmentValue(value, key string) string {
-	for _, part := range strings.Split(value, "&") {
-		if keyValue := strings.SplitN(part, "=", 2); len(keyValue) == 2 && keyValue[0] == key {
-			return strings.TrimSpace(keyValue[1])
-		}
-	}
-	return ""
-}
-
-func firstQueryValue(value string) string {
-	first := strings.SplitN(value, "&", 2)[0]
-	return strings.TrimPrefix(first, strings.Split(first, "=")[0]+"=")
-}
-
-func lastQueryValue(value string) string {
-	last := value
-	if index := strings.LastIndex(value, "&"); index >= 0 {
-		last = value[index+1:]
-	}
-	return strings.TrimPrefix(last, strings.Split(last, "=")[0]+"=")
 }

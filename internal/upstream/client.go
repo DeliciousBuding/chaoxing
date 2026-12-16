@@ -98,6 +98,10 @@ func SafeFault(err error) *Fault {
 		f.Category = "upstream_state"
 		f.Message = "The sign-in submission was not accepted."
 		f.Hint = "Check the activity state and configured coordinates."
+	case "SIGN_ENVIRONMENT_REJECTED":
+		f.Category = "upstream_state"
+		f.Message = "Upstream rejected the sign-in environment."
+		f.Hint = "The device fingerprint or signing protocol was rejected; update the client before retrying."
 	case "SIGN_VERIFICATION_PENDING":
 		f.Category, f.Retryable = "upstream_state", true
 		f.Message = "Attendance is not yet confirmed."
@@ -108,6 +112,10 @@ func SafeFault(err error) *Fault {
 	case "SIGN_CODE_REJECTED", "SIGN_CAPTCHA_REJECTED", "SIGN_QR_EXPIRED":
 		f.Category = "upstream_state"
 		f.Message = "The sign-in verification value was not accepted."
+	case "SIGN_QR_REQUIRED":
+		f.Category = "upstream_state"
+		f.Message = "The QR sign-in payload lacked the required enc parameter."
+		f.Hint = "Scan the current QR code again and submit the raw payload including enc."
 	case "CAPTCHA_REQUIRED":
 		f.Category = "verification"
 		f.Message = "A slider captcha challenge is required."
@@ -214,6 +222,53 @@ type cachedWorkQuestionSet struct {
 	at  time.Time
 }
 
+const (
+	signOriginHost = "mobilelearn.chaoxing.com"
+	signRouteHost  = "data-xxt.aichaoxing.com"
+)
+
+// signRouteTransport mirrors the reference sign-host interceptor: mobile
+// learning requests dial data-xxt.aichaoxing.com with the origin Host header,
+// falling back to the origin host on transport errors or HTTP 404. The
+// client-level URL and cookie jar stay canonical on mobilelearn.
+type signRouteTransport struct{ base http.RoundTripper }
+
+func (t signRouteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL == nil || req.URL.Hostname() != signOriginHost || (req.Body != nil && req.GetBody == nil) {
+		return t.base.RoundTrip(req)
+	}
+	routed := req.Clone(req.Context())
+	u := *req.URL
+	u.Host = signRouteHost
+	routed.URL = &u
+	routed.Host = signOriginHost
+	if req.GetBody != nil {
+		body, err := req.GetBody()
+		if err != nil {
+			return t.base.RoundTrip(req)
+		}
+		routed.Body = body
+	}
+	resp, err := t.base.RoundTrip(routed)
+	if err == nil && resp != nil && resp.StatusCode != http.StatusNotFound {
+		resp.Request = req
+		return resp, nil
+	}
+	if err != nil {
+		if req.Context().Err() != nil || errors.Is(err, admission.ErrFull) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+	}
+	if resp != nil && resp.Body != nil {
+		resp.Body.Close()
+	}
+	resp, err = t.base.RoundTrip(req)
+	if err == nil && resp != nil {
+		resp.Request = req
+	}
+	return resp, err
+}
+
 func New(c Config) (*Client, error) {
 	if err := validateDeviceConfig(c.DeviceCode, c.UserAgent, c.PackageName); err != nil {
 		return nil, err
@@ -232,6 +287,7 @@ func New(c Config) (*Client, error) {
 	if c.RequestMinInterval > 0 {
 		rt = newPacedTransport(rt, c.RequestMinInterval, c.RequestJitterPercent)
 	}
+	rt = signRouteTransport{base: rt}
 	h := &http.Client{Jar: jar, Timeout: 20 * time.Second, Transport: rt}
 	h.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		if len(via) >= 8 {
@@ -365,7 +421,17 @@ func (c *Client) raw(ctx context.Context, method, rawurl string, form url.Values
 	return c.rawLimit(ctx, method, rawurl, form, maxRawResponseBytes)
 }
 
-func (c *Client) rawLimit(ctx context.Context, method, rawurl string, form url.Values, limit int64) (bodyBytes []byte, response *http.Response, requestErr error) {
+func (c *Client) rawLimit(ctx context.Context, method, rawurl string, form url.Values, limit int64) ([]byte, *http.Response, error) {
+	var body io.Reader
+	contentType := ""
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+		contentType = "application/x-www-form-urlencoded"
+	}
+	return c.rawLimitWith(ctx, method, rawurl, body, contentType, nil, limit)
+}
+
+func (c *Client) rawLimitWith(ctx context.Context, method, rawurl string, body io.Reader, contentType string, headers http.Header, limit int64) (bodyBytes []byte, response *http.Response, requestErr error) {
 	u, e := url.Parse(rawurl)
 	if e != nil || !safeURL(u) {
 		return nil, nil, fault("INVALID_URL", "upstream URL not permitted")
@@ -375,17 +441,21 @@ func (c *Client) rawLimit(ctx context.Context, method, rawurl string, form url.V
 	if e := c.endpointDeferred(u); e != nil {
 		return nil, nil, e
 	}
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
-	}
 	r, e := http.NewRequestWithContext(c.requestContext(ctx), method, rawurl, body)
 	if e != nil {
 		return nil, nil, e
 	}
 	r.Header.Set("User-Agent", c.userAgent())
-	if form != nil {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if contentType != "" {
+		r.Header.Set("Content-Type", contentType)
+	}
+	for name, values := range headers {
+		if strings.EqualFold(name, "User-Agent") || strings.EqualFold(name, "Content-Type") {
+			continue
+		}
+		for _, value := range values {
+			r.Header.Add(name, value)
+		}
 	}
 	if u.Path == "/pptSign/stuSignajax" {
 		if trace, ok := ctx.Value(signTraceKey{}).(*signAuditTrace); ok && trace != nil {

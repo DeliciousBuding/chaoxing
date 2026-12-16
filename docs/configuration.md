@@ -122,7 +122,7 @@ go build ./cmd/chaoxing
 
 ## Persistent device identity
 
-The first startup creates `<state_dir>/device-state.json` (0600) with a stable randomized device code, Android-like device identifiers, the configured user agent and package name. New profiles default to Chaoxing Android 7.0.4 / versionCode 10995. The file is not a credential, but keep it private and stable: changing it makes the account appear to move to a new device; existing files are not automatically upgraded. A private top-level `device` object can pin these values:
+The first startup creates `<state_dir>/device-state.json` (0600) with a stable randomized device code, Android-like device identifiers, a UUID-shaped `unique_id`, `device_model`, the generated user agent and package name. New profiles use the reference default client (`com.chaoxing.mobile`, versionName `6.7.5`, versionCode `10941`, apiVersion `314`, channel `@Kalimdor`, Android 12 / SM-N9006 profile). The user agent is built from the stored `unique_id` and model with the reference salted-`schild` MD5; the account-identity payload uses the same model. Version 1 state files written before `unique_id`/`device_model` existed keep their stored user agent and derive those two fields from it at load time, so an existing account does not appear to change phones. The file is not a credential, but keep it private and stable: changing it makes the account appear to move to a new device. A private top-level `device` object can pin these values:
 
 ```json
 {

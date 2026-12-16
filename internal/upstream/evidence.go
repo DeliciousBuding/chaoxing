@@ -152,7 +152,7 @@ func (c *Client) EvidenceHealth() (uint64, uint64) {
 
 func (c *Client) observeResponse(ctx context.Context, method string, u *url.URL, started time.Time, body []byte, response *http.Response, requestErr error) {
 	switch u.Path {
-	case "/v2/apis/active/student/activelist", "/v2/apis/active/getPPTActiveInfo", "/v2/apis/sign/getAttendInfo", "/newsign/preSign", "/pptSign/analysis", "/pptSign/analysis2", "/pptSign/stuSignajax":
+	case "/v2/apis/active/student/activelist", "/v2/apis/active/getPPTActiveInfo", "/v2/apis/sign/getAttendInfo", "/newsign/preSign", "/pptSign/stuSignajax":
 	default:
 		return
 	}
@@ -266,7 +266,7 @@ func safeResponseEvidence(path string, body []byte) map[string]any {
 		state, err := signResponseState(string(body))
 		if err != nil {
 			out["outcome"] = SafeFault(err).Code
-		} else if strings.HasPrefix(state, "validate_") || strings.HasPrefix(state, "checkFace_") {
+		} else if state == "validate" || strings.HasPrefix(state, "validate_") || strings.HasPrefix(state, "checkFace_") {
 			out["outcome"] = "verification_required"
 		} else {
 			out["outcome"] = state

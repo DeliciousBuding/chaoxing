@@ -8,7 +8,6 @@ import (
 	"math"
 	"math/big"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,13 +17,9 @@ const (
 	activeInfoAPI = "https://mobilelearn.chaoxing.com/v2/apis/active/getPPTActiveInfo"
 	attendInfoAPI = "https://mobilelearn.chaoxing.com/v2/apis/sign/getAttendInfo"
 	preSignAPI    = "https://mobilelearn.chaoxing.com/newsign/preSign"
-	analysisAPI   = "https://mobilelearn.chaoxing.com/pptSign/analysis?vs=1&DB_STRATEGY=RANDOM"
-	analysis2API  = "https://mobilelearn.chaoxing.com/pptSign/analysis2?DB_STRATEGY=RANDOM"
 	stuSignAPI    = "https://mobilelearn.chaoxing.com/pptSign/stuSignajax"
 	checkCodeAPI  = "https://mobilelearn.chaoxing.com/widget/sign/pcStuSignController/checkSignCode"
 )
-
-var analysisCodePattern = regexp.MustCompile(`code='\+'([a-f0-9]+)'`)
 
 type observedSignKey struct{}
 
@@ -59,6 +54,7 @@ type SignRequest struct {
 	PhotoObjectID   string
 	FaceObjectID    string
 	FaceEnc         string
+	FaceCode        string
 }
 
 type SignResult struct {
@@ -135,11 +131,16 @@ func signRelation(info activeInfo) SignRelation {
 }
 
 type locationResultPayload struct {
-	Result    int     `json:"result"`
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-	Address   string  `json:"address"`
-	MockData  string  `json:"mockData,omitempty"`
+	Result    int               `json:"result"`
+	Latitude  float64           `json:"latitude"`
+	Longitude float64           `json:"longitude"`
+	Address   string            `json:"address"`
+	MockData  *locationMockData `json:"mockData,omitempty"`
+}
+
+type locationMockData struct {
+	Strategy    int `json:"strategy"`
+	Probability int `json:"probability"`
 }
 
 // SignActivity is the watcher-facing boundary. It uses the same account queue
@@ -299,13 +300,17 @@ func (c *Client) signActivity(ctx context.Context, req SignRequest, trace *signA
 	if err != nil {
 		return SignResult{}, err
 	}
-	if strings.HasPrefix(state, "validate_") || strings.HasPrefix(state, "checkFace_") {
-		enc2 := strings.TrimPrefix(strings.TrimPrefix(state, "validate_"), "checkFace_")
-		if enc2 == "" {
-			return SignResult{}, fault("UPSTREAM_SCHEMA", "captcha challenge token not recognized")
-		}
+	if state == "validate" || strings.HasPrefix(state, "validate_") || strings.HasPrefix(state, "checkFace_") {
 		if strings.HasPrefix(state, "checkFace_") {
 			return SignResult{}, fault("UNSUPPORTED", "activity requires face verification")
+		}
+		if req.CaptchaValidate != "" {
+			delete(c.captchaChallenges, activity.ID)
+			return SignResult{}, fault("SIGN_CAPTCHA_REJECTED", "captcha answer was not accepted")
+		}
+		enc2 := ""
+		if strings.HasPrefix(state, "validate_") {
+			enc2 = strings.TrimPrefix(state, "validate_")
 		}
 		c.storeCaptchaChallenge(activity, enc2)
 		return SignResult{}, fault("CAPTCHA_REQUIRED", "captcha challenge is ready")
@@ -512,18 +517,15 @@ func (c *Client) signSelected(ctx context.Context, activity Activity, info activ
 		}
 		return "", err
 	}
-	if err = c.postAnalysis(ctx, activity.ID); err != nil {
-		return "", err
-	}
 	if method == "normal" || method == "photo" {
 		return c.signNormal(ctx, activity, req, identity)
 	}
 	if method == "face" {
-		faceEnc, _, err := c.faceCheck(ctx, activity, req.FaceObjectID, identity)
+		faceEnc, faceCode, err := c.faceCheck(ctx, activity, req.FaceObjectID, identity)
 		if err != nil {
 			return "", err
 		}
-		req.FaceEnc = faceEnc
+		req.FaceEnc, req.FaceCode = faceEnc, faceCode
 		return c.signFace(ctx, activity, info, req, identity, trace)
 	}
 	if method == "password" || method == "gesture" {
@@ -538,7 +540,7 @@ func (c *Client) signSelected(ctx context.Context, activity Activity, info activ
 				return "", err
 			}
 			position = &p
-			lat, lng = strconv.FormatFloat(p.Latitude, 'f', 6, 64), strconv.FormatFloat(p.Longitude, 'f', 6, 64)
+			lat, lng = formatDouble(p.Latitude), formatDouble(p.Longitude)
 		}
 		pairs := []string{
 			"activeId", activity.ID, "courseId", activity.CourseID, "uid", identity.signUID(),
@@ -550,15 +552,8 @@ func (c *Client) signSelected(ctx context.Context, activity Activity, info activ
 		if req.SignEnc2 != "" {
 			pairs = append(pairs, "enc2", req.SignEnc2)
 		}
-		if req.CaptchaValidate != "" {
-			pairs = append(pairs, "validate", req.CaptchaValidate)
-		}
-		q := orderedQuery(pairs...)
-		b, err := c.get(ctx, stuSignAPI+"?"+q)
-		if err != nil {
-			return "", err
-		}
-		return signResponseState(string(b))
+		pairs = append(pairs, "validate", req.CaptchaValidate)
+		return c.submitSign(ctx, activity, identity, pairs)
 	}
 	if method == "qrcode" {
 		qr, err := parseQRCode(req.QRPayload)
@@ -577,10 +572,12 @@ func (c *Client) signSelected(ctx context.Context, activity Activity, info activ
 			}
 			position = &p
 		}
-		pairs := []string{
-			"enc", qr.Enc, "name", identity.Name, "activeId", activeID,
-			"uid", identity.signUID(), "clientip", "",
+		var pairs []string
+		if qr.Enc != "" {
+			pairs = append(pairs, "enc", qr.Enc)
 		}
+		pairs = append(pairs, "name", identity.Name, "activeId", activeID,
+			"uid", identity.signUID(), "clientip", "")
 		pairs = appendPosition(pairs, position, false)
 		pairs = append(pairs, "latitude", "-1", "longitude", "-1",
 			"fid", identity.FID, "appType", "15", "deviceCode", c.device.DeviceCode,
@@ -589,15 +586,9 @@ func (c *Client) signSelected(ctx context.Context, activity Activity, info activ
 		if req.SignEnc2 != "" {
 			pairs = append(pairs, "enc2", req.SignEnc2)
 		}
-		if req.CaptchaValidate != "" {
-			pairs = append(pairs, "validate", req.CaptchaValidate)
-		}
+		pairs = append(pairs, "validate", req.CaptchaValidate)
 		pairs = appendPositionResult(pairs, position)
-		b, err := c.get(ctx, stuSignAPI+"?"+orderedQuery(pairs...))
-		if err != nil {
-			return "", err
-		}
-		return signResponseState(string(b))
+		return c.submitSign(ctx, activity, identity, pairs)
 	}
 
 	state, err := c.signLocation(ctx, activity, info, req, identity, false, trace)
@@ -636,11 +627,9 @@ func (c *Client) signLocation(ctx context.Context, activity Activity, info activ
 	pairs := []string{
 		"name", identity.Name, "address", address, "activeId", activity.ID,
 		"courseId", activity.CourseID, "uid", identity.signUID(), "clientip", "",
-		"latitude", formatCoordinate(lat), "longitude", formatCoordinate(lng),
+		"latitude", formatDouble(lat), "longitude", formatDouble(lng),
 		"fid", identity.FID, "appType", "15", "ifTiJiao", "1",
-	}
-	if req.CaptchaValidate != "" {
-		pairs = append(pairs, "validate", req.CaptchaValidate)
+		"validate", req.CaptchaValidate,
 	}
 	pairs = append(pairs,
 		"deviceCode", c.device.DeviceCode, "vpProbability", "-1", "vpStrategy", "",
@@ -650,12 +639,7 @@ func (c *Client) signLocation(ctx context.Context, activity Activity, info activ
 	}
 	pairs = appendPositionResult(pairs, &position)
 	pairs = appendFaceParameters(pairs, req)
-	q := orderedQuery(pairs...)
-	b, err := c.get(ctx, stuSignAPI+"?"+q)
-	if err != nil {
-		return "", err
-	}
-	return signResponseState(string(b))
+	return c.submitSign(ctx, activity, identity, pairs)
 }
 
 func (c *Client) signFace(ctx context.Context, activity Activity, info activeInfo, req SignRequest, identity signIdentity, trace *signAuditTrace) (string, error) {
@@ -676,12 +660,20 @@ func roundCoordinate(value float64, digits int) float64 {
 	return math.Round(value*factor) / factor
 }
 
-func (c *Client) preSign(ctx context.Context, activity Activity, identity signIdentity) error {
-	q := orderedQuery(
-		"courseId", activity.CourseID, "classId", activity.ClassID, "activePrimaryId", activity.ID,
-		"general", "1", "sys", "1", "ls", "1", "appType", "15", "uid", identity.signUID(),
+func preSignQuery(courseID, classID, activityID, uid string) string {
+	return orderedQuery(
+		"courseId", courseID, "classId", classID, "activePrimaryId", activityID,
+		"general", "1", "sys", "1", "ls", "1", "appType", "15", "uid", uid,
 		"isTeacherViewOpen", "0",
 	)
+}
+
+func originPreSignURL(activity Activity, uid string) string {
+	return preSignAPI + "?" + preSignQuery(activity.CourseID, activity.ClassID, activity.ID, uid)
+}
+
+func (c *Client) preSign(ctx context.Context, activity Activity, identity signIdentity) error {
+	q := preSignQuery(activity.CourseID, activity.ClassID, activity.ID, identity.signUID())
 	form := url.Values{"ext": {firstNonBlank(activity.Ext, "{}")}}
 	b, err := c.authenticatedRead(ctx, "POST", preSignAPI+"?"+q, form)
 	if err != nil {
@@ -705,19 +697,6 @@ func signedStatus(body string) bool {
 	return ok && (n == 1 || n == 2 || n == 3 || n == 9)
 }
 
-func (c *Client) postAnalysis(ctx context.Context, activityID string) error {
-	b, err := c.get(ctx, analysisAPI+"&"+orderedQuery("aid", activityID))
-	if err != nil {
-		return err
-	}
-	m := analysisCodePattern.FindSubmatch(b)
-	if m == nil {
-		return fault("UPSTREAM_SCHEMA", "sign analysis code not recognized")
-	}
-	_, err = c.get(ctx, analysis2API+"&"+orderedQuery("code", string(m[1])))
-	return err
-}
-
 func signResponseState(body string) (string, error) {
 	body = strings.TrimSpace(body)
 	switch {
@@ -727,13 +706,18 @@ func signResponseState(body string) (string, error) {
 		return "already_signed", nil
 	case body == "success2":
 		return "", fault("SIGN_EXPIRED", "sign-in has ended")
+	case body == "签到环境异常，请重新进入签到页":
+		return "", fault("SIGN_ENVIRONMENT_REJECTED", "upstream rejected the sign-in environment")
+	case body == "fail-need-qrcode":
+		return "", fault("SIGN_QR_REQUIRED", "QR code enc parameter is required")
 	case body == "签到失败，请重新扫描。":
 		return "", fault("SIGN_QR_EXPIRED", "QR code is expired")
-	case strings.HasPrefix(body, "validate_"), strings.HasPrefix(body, "[face]"), strings.HasPrefix(body, "checkFace_"):
-		if strings.HasPrefix(body, "validate_") || strings.HasPrefix(body, "checkFace_") {
-			return body, nil
-		}
+	case body == "validate" || strings.HasPrefix(body, "validate_"), strings.HasPrefix(body, "checkFace_"):
+		return body, nil
+	case strings.HasPrefix(body, "[face]"):
 		return "", fault("UNSUPPORTED", "activity requires manual verification")
+	case strings.HasPrefix(body, "faceFail_"):
+		return "", fault("FACE_CHECK_REJECTED", "face verification was not accepted")
 	case strings.HasPrefix(body, "errorLocation"):
 		return "", fault("SIGN_LOCATION_REJECTED", "location was rejected")
 	case strings.Contains(body, "同一设备不允许重复签到"):
@@ -754,8 +738,14 @@ func orderedQuery(pairs ...string) string {
 	return strings.Join(values, "&")
 }
 
-func formatCoordinate(v float64) string {
-	return strconv.FormatFloat(v, 'g', -1, 64)
+// formatDouble matches Kotlin/Java Double.toString for ordinary coordinates:
+// shortest round-trip decimal with a trailing .0 for integral values.
+func formatDouble(v float64) string {
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	if !strings.ContainsAny(s, ".eE") {
+		s += ".0"
+	}
+	return s
 }
 
 // jitterLocation mirrors the reference implementation: independent uniform

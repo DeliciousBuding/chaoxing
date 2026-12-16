@@ -16,6 +16,20 @@ func TestParseQRCodeSupportsReferenceFormats(t *testing.T) {
 	if payload.AID != "9001" || payload.Code != "code1" || payload.Enc != "qr" {
 		t.Fatalf("%+v", payload)
 	}
+	payload, err = parseQRCode(`SIGNIN:AID=9001&CODE=code2&ENC=enc2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.AID != "9001" || payload.Code != "code2" || payload.Enc != "enc2" {
+		t.Fatalf("case-insensitive parameter map: %+v", payload)
+	}
+	payload, err = parseQRCode(`SIGNIN:id=9002&code=staticcode`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.AID != "9002" || payload.Code != "staticcode" || payload.Enc != "" {
+		t.Fatalf("static QR: %+v", payload)
+	}
 	payload, err = parseQRCode(`https://example.com/sign?id=9002&c=code-2&enc=qr-enc-2`)
 	if err != nil {
 		t.Fatal(err)
@@ -24,6 +38,9 @@ func TestParseQRCodeSupportsReferenceFormats(t *testing.T) {
 		t.Fatalf("%+v", payload)
 	}
 	if _, err = parseQRCode(`https://example.com/sign?id=9002`); err == nil || SafeFault(err).Code != "INVALID_ARGUMENT" {
+		t.Fatal(err)
+	}
+	if _, err = parseQRCode(`SIGNIN:aid=9001`); err == nil || SafeFault(err).Code != "INVALID_ARGUMENT" {
 		t.Fatal(err)
 	}
 }
@@ -39,26 +56,28 @@ func TestQRSignVerifiesDetailAndUsesReferenceQuery(t *testing.T) {
 			return response(r, `{"status":true,"msg":{"name":"Synthetic User","uid":"10001","puid":"10001","fid":"20002"}}`), nil
 		case "/newsign/preSign":
 			return response(r, `<html>ready</html>`), nil
-		case "/pptSign/analysis":
-			return response(r, `code='+'a1b2c3'`), nil
-		case "/pptSign/analysis2":
-			return response(r, ``), nil
 		case "/newsign/signDetail":
 			if r.URL.RawQuery != "activePrimaryId=9001&type=1&msg=code-1" {
 				t.Fatal(r.URL.RawQuery)
 			}
 			return response(r, `{"isOver":0,"signCode":"code-1"}`), nil
 		case "/pptSign/stuSignajax":
-			q := r.URL.Query()
+			raw, q := signedForm(t, r)
 			if q.Get("enc") != "qr-enc" || q.Get("activeId") != "9001" || q.Get("courseId") != "course-1" {
-				t.Fatal(r.URL.RawQuery)
+				t.Fatal(raw)
 			}
-			if strings.Contains(r.URL.RawQuery, "location=") || strings.Contains(r.URL.RawQuery, "enc2=") || strings.Contains(r.URL.RawQuery, "validate=") {
-				t.Fatal(r.URL.RawQuery)
+			if _, ok := q["location"]; ok {
+				t.Fatal("unexpected location parameter")
+			}
+			if _, ok := q["enc2"]; ok {
+				t.Fatal("unexpected enc2 parameter")
+			}
+			if _, ok := q["validate"]; !ok || q.Get("validate") != "" {
+				t.Fatal("validate parameter must always be present")
 			}
 			wantPrefix := "enc=qr-enc&name=Synthetic+User&activeId=9001&uid=10001&clientip=&latitude=-1&longitude=-1&fid=20002&appType=15&deviceCode="
-			if !strings.HasPrefix(r.URL.RawQuery, wantPrefix) {
-				t.Fatal(r.URL.RawQuery)
+			if !strings.HasPrefix(raw, wantPrefix) || !strings.HasSuffix(raw, "&vpProbability=-1&vpStrategy=&courseId=course-1&validate=") {
+				t.Fatal(raw)
 			}
 			return response(r, "success"), nil
 		case "/v2/apis/sign/getAttendInfo":

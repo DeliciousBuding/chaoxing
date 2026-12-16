@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -22,12 +23,18 @@ import (
 )
 
 const (
-	defaultUserAgent   = "Dalvik/2.1.0 (Linux; U; Android 12; SM-N9006 Build/8aba9e4.0) (schild:2d97f7b9439f21333c946878fc4d6ccb) (device:SM-N9006) Language/zh_CN com.chaoxing.mobile/ChaoXingStudy_3_7.0.4_android_phone_10995_314 (@Kalimdor)_68f184fd763546c1a04ab3a09b3deebb"
-	defaultPackageName = "com.chaoxing.mobile"
-	defaultAppVersion  = "7.0.4"
-	defaultVersionCode = "10995"
-	deviceFingerprint  = "samsung/SM-N9006/SM-N9006:12/8aba9e4.0/8aba9e4.0"
-	userInfoAPI        = "https://sso.chaoxing.com/apis/login/userLogin4Uname.do"
+	referenceDefaultUserAgent = "Dalvik/2.1.0 (Linux; U; Android 12; SM-N9006 Build/8aba9e4.0) (schild:2d97f7b9439f21333c946878fc4d6ccb) (device:SM-N9006) Language/zh_CN com.chaoxing.mobile/ChaoXingStudy_3_6.7.5_android_phone_10941_314 (@Kalimdor)_68f184fd763546c1a04ab3a09b3deebb"
+	defaultPackageName        = "com.chaoxing.mobile"
+	defaultDeviceModel        = "SM-N9006"
+	defaultHTTPAgent          = "Dalvik/2.1.0 (Linux; U; Android 12; SM-N9006 Build/8aba9e4.0)"
+	defaultProductID          = "3"
+	defaultAppVersion         = "6.7.5"
+	defaultVersionCode        = "10941"
+	defaultAPIVersion         = "314"
+	uaChannelKalimdor         = "@Kalimdor"
+	uaSchildSalt              = "ipL$TkeiEmfy1gTXb2XHrdLN0a@7c^vu"
+	deviceFingerprint         = "samsung/SM-N9006/SM-N9006:12/8aba9e4.0/8aba9e4.0"
+	userInfoAPI               = "https://sso.chaoxing.com/apis/login/userLogin4Uname.do"
 )
 
 const deviceInfoPublicKey = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC79d8Ot0hCbxxSISC6x8SCwTBspFSzlLKHJUYqoFNu1TSRaw4hEYkOnvEaL1VyoxV6HXcDrzwYvaFZaZaPQPFnfCHZy5dQwxcmifgSHqS+oKXw40Ys4cVIqnU5d90S7EWSRdBglX489jlqVaNcQSkDx2TYmC+DbAq9FV/BU09ISQIDAQAB"
@@ -40,6 +47,8 @@ type deviceState struct {
 	DeviceUniqueID string    `json:"device_unique_id"`
 	UserAgent      string    `json:"user_agent"`
 	PackageName    string    `json:"package_name"`
+	UniqueID       string    `json:"unique_id,omitempty"`
+	DeviceModel    string    `json:"device_model,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -88,6 +97,15 @@ func (c *Client) loadDeviceState() error {
 	if err = validateDeviceConfig(state.DeviceCode, state.UserAgent, state.PackageName); err != nil {
 		return fault("STATE_INVALID", "device state is invalid")
 	}
+	if state.UniqueID == "" {
+		state.UniqueID = uniqueIDFromUserAgent(state.UserAgent)
+	}
+	if state.DeviceModel == "" {
+		state.DeviceModel = deviceModelFromUserAgent(state.UserAgent)
+	}
+	if state.DeviceModel == "" {
+		state.DeviceModel = defaultDeviceModel
+	}
 	c.device = state
 	c.applyDeviceOverrides()
 	return nil
@@ -109,6 +127,12 @@ func (c *Client) applyDeviceOverrides() {
 	}
 	if c.config.UserAgent != "" {
 		c.device.UserAgent = c.config.UserAgent
+		if model := deviceModelFromUserAgent(c.config.UserAgent); model != "" {
+			c.device.DeviceModel = model
+		}
+		if uniqueID := uniqueIDFromUserAgent(c.config.UserAgent); uniqueID != "" {
+			c.device.UniqueID = uniqueID
+		}
 	}
 	if c.config.PackageName != "" {
 		c.device.PackageName = c.config.PackageName
@@ -143,14 +167,14 @@ func newDeviceState(code, userAgent, packageName string) (deviceState, error) {
 			return deviceState{}, err
 		}
 	}
+	if packageName == "" {
+		packageName = defaultPackageName
+	}
 	if userAgent == "" {
 		var err error
 		if userAgent, err = newDefaultUserAgent(); err != nil {
 			return deviceState{}, err
 		}
-	}
-	if packageName == "" {
-		packageName = defaultPackageName
 	}
 	androidID, err := randomHex(8)
 	if err != nil {
@@ -161,25 +185,72 @@ func newDeviceState(code, userAgent, packageName string) (deviceState, error) {
 		return deviceState{}, err
 	}
 	unique := deviceUniqueID(packageName, androidID)
+	uniqueID := uniqueIDFromUserAgent(userAgent)
+	if uniqueID == "" {
+		uniqueID, err = randomUniqueID()
+		if err != nil {
+			return deviceState{}, err
+		}
+	}
+	model := deviceModelFromUserAgent(userAgent)
+	if model == "" {
+		model = defaultDeviceModel
+	}
 	return deviceState{
 		Version: 1, DeviceCode: code, AndroidID: androidID, MediaDrmID: mediaDrmID,
 		DeviceUniqueID: unique, UserAgent: userAgent, PackageName: packageName,
+		UniqueID: uniqueID, DeviceModel: model,
 		CreatedAt: now, UpdatedAt: now,
 	}, nil
 }
 
+// buildUserAgent mirrors the reference client's salted schild hash and core
+// segment. The same uniqueId and model feed both the header and device payload.
+func buildUserAgent(httpAgent, deviceModel, packageName, productID, versionName, versionCode, apiVersion, uniqueID string) string {
+	core := "(device:" + deviceModel + ") Language/zh_CN " + packageName + "/ChaoXingStudy_" +
+		productID + "_" + versionName + "_android_phone_" + versionCode + "_" + apiVersion +
+		" (" + uaChannelKalimdor + ")_" + uniqueID
+	sum := md5.Sum([]byte("(schild:" + uaSchildSalt + ") " + core))
+	return httpAgent + " (schild:" + hex.EncodeToString(sum[:]) + ") " + core
+}
+
 func newDefaultUserAgent() (string, error) {
-	schild, err := randomHex(16)
+	uniqueID, err := randomUniqueID()
 	if err != nil {
 		return "", err
 	}
-	installID, err := randomHex(16)
-	if err != nil {
+	return buildUserAgent(defaultHTTPAgent, defaultDeviceModel, defaultPackageName,
+		defaultProductID, defaultAppVersion, defaultVersionCode, defaultAPIVersion, uniqueID), nil
+}
+
+// randomUniqueID mirrors UUID.randomUUID().toString().replace("-", "").
+func randomUniqueID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return "Dalvik/2.1.0 (Linux; U; Android 12; SM-N9006 Build/8aba9e4.0) (schild:" + schild +
-		") (device:SM-N9006) Language/zh_CN com.chaoxing.mobile/ChaoXingStudy_3_" + defaultAppVersion +
-		"_android_phone_" + defaultVersionCode + "_314 (@Kalimdor)_" + installID, nil
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return hex.EncodeToString(b), nil
+}
+
+var (
+	deviceModelPattern = regexp.MustCompile(`\(device:([^)]+)\)`)
+	uniqueIDPattern    = regexp.MustCompile(`\(@[A-Za-z]+\)_([0-9a-fA-F]{32})\s*$`)
+)
+
+func deviceModelFromUserAgent(userAgent string) string {
+	if matches := deviceModelPattern.FindStringSubmatch(userAgent); len(matches) == 2 {
+		return strings.TrimSpace(matches[1])
+	}
+	return ""
+}
+
+func uniqueIDFromUserAgent(userAgent string) string {
+	if matches := uniqueIDPattern.FindStringSubmatch(strings.TrimSpace(userAgent)); len(matches) == 2 {
+		return strings.ToLower(matches[1])
+	}
+	return ""
 }
 
 func deviceUniqueID(packageName, androidID string) string {
@@ -218,7 +289,17 @@ func (c *Client) userAgent() string {
 	if c.device.UserAgent != "" {
 		return c.device.UserAgent
 	}
-	return defaultUserAgent
+	return referenceDefaultUserAgent
+}
+
+func (c *Client) deviceModel() string {
+	if c.device.DeviceModel != "" {
+		return c.device.DeviceModel
+	}
+	if model := deviceModelFromUserAgent(c.device.UserAgent); model != "" {
+		return model
+	}
+	return defaultDeviceModel
 }
 
 type deviceInfoPayload struct {
@@ -252,7 +333,7 @@ func (c *Client) encryptedDeviceInfo() (string, error) {
 		DeviceUniqueID: c.device.DeviceUniqueID, CDID: c.device.DeviceUniqueID, DeviceID: c.device.DeviceUniqueID,
 		AndroidID: c.device.AndroidID, MediaDrmID: c.device.MediaDrmID, Platform: "android", OSName: "android",
 		OSVer: "12", OSLang: "zh-CN", Brand: "samsung", Board: "universal8890", Hardware: "exynos5422",
-		Model: "SM-N9006", CPUAR: "armeabi-v7a,armeabi", AppName: c.device.PackageName, AppVer: appVersion,
+		Model: c.deviceModel(), CPUAR: "armeabi-v7a,armeabi", AppName: c.device.PackageName, AppVer: appVersion,
 		VersionCode: versionCode, Signatures: "1e27068798b6697821abbeb44a17da5483c4fb7fad7b9ce7890465ed04d0cbe0",
 		Resolution: "1080*1920", DPI: "3.0", TimeStamp: time.Now().UnixMilli(),
 	}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.6.3 — 2026-12-16
+
+- Align sign-in protocol with ChaoxingSignFaker 1.20.0–1.20.2@14 (`afcc17e`): route `mobilelearn.chaoxing.com` requests through `data-xxt.aichaoxing.com` with the canonical `Host` header and fallback to the origin on transport error or HTTP 404; submit sign-in forms as ordered `application/x-www-form-urlencoded; charset=UTF-8` POSTs with pre-sign `Referer`, `Origin`, `X-Requested-With` headers and always-present `validate`; stop calling deprecated `analysis`/`analysis2`; round jittered coordinates once across form coordinates, location JSON and nested `mockData`; parse the new QR parameter map and static QR codes; add face check `Referer`/status validation, `faceCode` forwarding and one-shot `faceFail_<code>` retry; and classify the exact anti-cheat environment rejection as terminal `SIGN_ENVIRONMENT_REJECTED` (`fail-need-qrcode` maps to `SIGN_QR_REQUIRED`).
+- Align device fingerprint generation with the same reference: new device profiles use the default 6.7.5 / 10941 / 314 `@Kalimdor` client, UUID-shaped `unique_id`, `device_model` persisted in device state, and a salted MD5 `schild` user agent; legacy version 1 device-state files keep their stored user agent and derive the new fields from it.
+
 ## 0.6.2 — 2026-12-06
 
 - Stream Web UI course material downloads (`GET /api/materials/download`) directly through `StreamMaterial` with constant buffer memory and `Content-Length`, eliminating up to 50 MiB RAM buffering on router deployments.

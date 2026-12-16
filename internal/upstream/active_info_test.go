@@ -60,13 +60,10 @@ func TestLocationSignAcceptsOptionalPublishedCenter(t *testing.T) {
 					return response(r, `{"status":true,"msg":{"name":"Synthetic","uid":"10001","puid":"10001","fid":"20002"}}`), nil
 				case "/newsign/preSign":
 					return response(r, `<html>ready</html>`), nil
-				case "/pptSign/analysis":
-					return response(r, `code='+'a1b2c3'`), nil
-				case "/pptSign/analysis2":
-					return response(r, ``), nil
 				case "/pptSign/stuSignajax":
 					submissions++
-					lat, err := strconv.ParseFloat(r.URL.Query().Get("latitude"), 64)
+					_, q := signedForm(t, r)
+					lat, err := strconv.ParseFloat(q.Get("latitude"), 64)
 					if err != nil || lat < 30.99994 || lat > 31.00006 {
 						t.Fatal("configured preset was not used")
 					}
